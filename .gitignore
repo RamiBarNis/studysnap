@@ -12,3 +12,7 @@ study-files/
 dist/
 output/
 .claude/
+
+js/sync.js
+
+supabase/.temp/

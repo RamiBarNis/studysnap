@@ -1,10 +1,8 @@
 /* ============================================================
    StudyBrain — design system & component styles
    Palette: playful orange (#F97316) + trust blue (#2563EB)
-   Type:    Plus Jakarta Sans (Google Fonts) → system-ui fallback
+   Type:    Rubik (Google Fonts) → system-ui fallback
    ============================================================ */
-
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
 /* ---------- Tokens ---------- */
 :root {
@@ -39,7 +37,7 @@
   --radius-lg: 20px;
   --radius-full: 999px;
 
-  --font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "Rubik", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --dur-fast: 150ms;
   --dur-med: 250ms;
@@ -100,8 +98,9 @@ p { margin: 0 0 1rem; }
 
 img { max-width: 100%; display: block; }
 
+button, input, select, textarea { font-family: inherit; }
+
 button {
-  font-family: inherit;
   font-size: 1rem;
   cursor: pointer;
   border: none;
@@ -737,10 +736,10 @@ a { color: var(--accent); }
 .plan-pill .icon { width: 17px; height: 17px; }
 .plan-pill-label { flex: 1; min-width: 0; font-size: 0.9rem; font-weight: 600; color: var(--heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-pill-mins { font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.plan-block.kind-focus .plan-pill { border-left: 4px solid var(--primary); }
-.plan-block.kind-review .plan-pill { border-left: 4px solid var(--accent); }
+.plan-block.kind-focus .plan-pill { border-inline-start: 4px solid var(--primary); }
+.plan-block.kind-review .plan-pill { border-inline-start: 4px solid var(--accent); }
 .plan-block.kind-break .plan-pill {
-  border-left: 4px solid var(--success);
+  border-inline-start: 4px solid var(--success);
   background: transparent;
   border-style: dashed;
 }
@@ -1052,7 +1051,7 @@ a { color: var(--accent); }
   align-items: center;
   gap: 0.7rem;
   width: 100%;
-  text-align: left;
+  text-align: start;
   padding: 0.55rem 0.25rem;
   border-radius: var(--radius-sm);
   font-size: 0.94rem;
@@ -1157,8 +1156,10 @@ a { color: var(--accent); }
 /* Course library: allow long Hebrew/English filenames on narrow screens. */
 .library-item { padding: 16px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .library-item p { color: var(--muted); margin: 8px 0; }
-#library-files { display: block; max-width: 100%; margin: 12px 0; }
-#library-course { margin-bottom: 16px; }
+#library-files { display: block; max-width: 100%; margin: 0; }
+#library-course { margin-bottom: 0; }
+body.modal-open { overflow: hidden; }
+.modal-form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 [hidden] { display: none !important; }
 .dash-col { grid-template-columns: minmax(0, 1fr); }
 .plan-pill { flex-wrap: wrap; }

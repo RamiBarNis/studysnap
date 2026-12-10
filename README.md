@@ -8,38 +8,50 @@ Legacy browser storage keys are intentionally retained so existing tasks/files r
 ## Run
 
 Double-click `start.command`. It prepares a local virtual environment, installs
-`requirements.txt`, and starts the server on <http://127.0.0.1:8000>.
+`requirements.txt`, builds the JavaScript bundle (run `npm install` once first), and starts the server on <http://127.0.0.1:8000>.
 
 Manual setup:
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+npm install
+npm run build
 .venv/bin/python server.py
 ```
 
 Keep the terminal open. Use the same browser and address each time: localStorage
 and IndexedDB belong to the origin, including hostname and port.
 
-## Google sign-in
+## Account and automatic sync
 
-The UI uses Google Identity Services. `server.py` verifies the ID token with
-Google's library (signature, issuer, audience, expiry), then checks the nonce and
-verified email. The session cookie is HttpOnly and SameSite=Lax; only its SHA-256
-hash is stored with the profile/expiry in `.studybrain/auth.sqlite3`.
-Requests that change auth state require same-origin and a CSRF token.
+Sign in with the same Supabase email/password account on every device. Tasks,
+PDF attachments, course/library files, course names, exams, Pomodoro history and
+the active timer sync automatically. Google OAuth is supported by the UI when
+it is enabled in the Supabase project's Auth settings; it is currently disabled.
+The old Python/Google session endpoints remain for compatibility but are no
+longer used by the app's sign-in interface.
 
-**Configuration still required:** create a Google OAuth Web client and set
-`GOOGLE_CLIENT_ID` in `.env`, then restart. See [the Hebrew setup guide](docs/google-signin.md).
-The app shows an explicit setup message until this is configured; it does not
-simulate successful sign-in. No Google client secret is used in this flow.
+The first account on a browser imports its existing guest data. Each account has
+separate localStorage keys and an IndexedDB database; logging out returns to an
+empty guest workspace and keeps that account's offline cache. Local edits are
+saved immediately, then uploaded after a short debounce. Realtime events trigger
+refreshes; foreground, reconnect, and a 15-second fallback also reconcile data.
+Closed mobile apps catch up on reopening. This does not install an offline app
+shell: an already-open page can continue editing without a network connection.
 
-This remains a local workspace: Google sign-in identifies the user but does not
-upload, sync, or isolate browser-local tasks/files by Google account. Existing
-local work is available before login. Public deployment requires a production
-server, HTTPS and Secure cookies, and account-scoped data authorization.
-The local server binds only to loopback and does not serve `.env`, Git metadata,
-source Python files, or the session database.
+Sync uses a persisted baseline and optimistic revision checks, merging independent
+fields/records and preserving deletes. On simultaneous edits to the same field,
+the synchronizing device's edit wins; both versions are retained in the latest
+`studybrain-sync-conflict:<user-id>` recovery snapshot. Files use immutable content
+hashes, owner-only storage policies, and automatic retries. Removed/replaced local
+files are archived in `studybrain-recovery-<user-id>` IndexedDB. Cloud objects are
+retained for recovery rather than deleted when removed from a manifest.
+
+Timer controls are atomic and carry a logical timestamp, so an old completion
+cannot replace a newer timer start. Completed sessions merge by stable ID. All
+workspace/database access is restricted to the authenticated account by RLS.
+The private workspace payload is currently limited to 4 MB, and files to 25 MB each.
 
 ## Task focus sessions
 
@@ -65,14 +77,14 @@ silently replace app tasks. Scan reports stay private on the local machine and a
 Download files from <https://lemida.biu.ac.il/>, enter a course name and add files
 (up to 25 MB per file). “יצירת מטלה” creates a task from the filename/course.
 Download an original and attach it to the chat to work on it together; task export
-provides JSON context. Files remain in IndexedDB and tasks in localStorage. Keep
-original files and exports: clearing browser data removes local work. Google
-sign-in does not recover that data. No automatic Moodle sync or AI/OCR extraction.
+provides JSON context. Files and tasks are cached locally and automatically synced
+when signed in. Wait for “מסונכרן” before clearing browser data; unsynced changes
+remain only on that device. No automatic Moodle sync or AI/OCR extraction.
 
 ## Verification
 
 ```sh
-node --test tests/timer.test.cjs
+npm test
 .venv/bin/python -m unittest discover -s tests -p 'test_*.py'
 ```
 
@@ -99,12 +111,22 @@ rather than assigned guessed dates. Clicking an event opens its task or exam.
 ## GitHub / Vercel
 
 `npm run build` creates a static `dist/` using an explicit asset allowlist.
-Vercel uses `vercel.json`; Python authentication remains local-only and the
-unconfigured Google button is hidden on the static deployment. No server or
+Vercel uses `vercel.json`; the same Supabase sync bundle runs locally and on the
+static deployment. The Google button appears only when its provider is enabled. No server or
 private university reports are included in the published output.
 
-Tasks remain device-local, not cloud-synced. In the Files tab, export the task
-backup on the source device, transfer that JSON privately, then import on the
-other device. Import merges without replacing existing task progress; repeated
-imports do not duplicate tasks. Files, exams and timers are not in this backup.
+The Files tab also offers a manual task-only JSON backup. This is separate from
+automatic account sync and does not contain files, exams or timers. Repeated
+imports do not duplicate tasks.
 Never commit personal backups or Moodle downloads to this public repository.
+
+## Browser sync regression check
+
+`tests/sync-browser.cjs` uses Playwright and installed Chrome with separate browser
+contexts against the real configured backend. Supply **two disposable, confirmed
+accounts**, never personal accounts: `SYNC_TEST_EMAIL_A`, `SYNC_TEST_EMAIL_B`,
+`SYNC_TEST_PASSWORD`, and optionally `SYNC_TEST_URL` (default localhost:8014).
+Run `node tests/sync-browser.cjs` after building/serving `dist/`. It modifies those
+accounts' fixture workspace data and checks task/PDF transfer, offline merging,
+timer/session synchronization, file deletion, account isolation and mobile width.
+Delete the fixture users and uploaded objects after testing.

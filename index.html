@@ -1,70 +1,148 @@
 <!DOCTYPE html>
-<html lang="he">
+<html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>StudyBrain — University study workspace</title>
-  <meta name="description" content="Organize university course files, assignment deadlines, and focus sessions locally." />
-  <link rel="stylesheet" href="css/styles.css?v=open-tasks" />
-  <link rel="stylesheet" href="css/heart-theme.css?v=individual-tabs" />
-  <link rel="stylesheet" href="css/liquid-glass.css?v=focus-minimal-4" />
+  <title>StudyBrain — סביבת לימודים</title>
+  <meta name="description" content="Sync university course files, assignment deadlines, and focus sessions across your devices." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Heebo:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" />
+  <link rel="stylesheet" href="css/styles.css?v=forest-1" />
+  <link rel="stylesheet" href="css/forest-theme.css?v=forest-1" />
 </head>
 <body>
-  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
-    <defs>
-      <!-- Liquid Glass Button by Ali Imam, adapted from 21st.dev. -->
-      <filter id="studybrain-liquid-lens" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-        <feTurbulence type="fractalNoise" baseFrequency=".05" numOctaves="1" seed="1" result="noise" />
-        <feGaussianBlur in="noise" stdDeviation="2" result="softened-noise" />
-        <feDisplacementMap in="SourceGraphic" in2="softened-noise" scale="70" xChannelSelector="R" yChannelSelector="B" />
-        <feGaussianBlur stdDeviation="4" />
-      </filter>
-    </defs>
-  </svg>
-
   <!-- ======================= APP DASHBOARD ======================= -->
   <div id="view-app">
-    <nav class="nav" aria-label="App">
+    <nav class="nav" aria-label="ניווט ראשי">
       <div class="container nav-inner">
         <a href="#" class="brand" data-action="go-app">
-          <span class="brand-mark" data-icon="camera"></span>
-          StudyBrain
+          <span class="sb-brand-dot" aria-hidden="true"></span>
+          <span class="sb-brand-word" dir="ltr">StudyBrain</span>
         </a>
         <span class="spacer"></span>
         <div class="nav-links">
-          <button id="open-pomodoro" class="btn btn-ghost btn-sm liquid-button" type="button"><span data-icon="timer"></span> פומודורו</button>
-          <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark mode"></button>
-          <div id="auth-control"><button id="auth-open" type="button" class="btn btn-ghost btn-sm liquid-button">התחברות עם Google</button><span id="auth-name" hidden></span><button id="auth-logout" type="button" class="btn btn-ghost btn-sm liquid-button" hidden>התנתקות</button></div>
+          <button id="open-pomodoro" class="btn btn-ghost btn-sm" type="button"><span data-icon="timer"></span> פומודורו</button>
+          <button class="icon-btn theme-toggle" type="button" aria-label="החלפת ערכת נושא"></button>
+          <div id="auth-control"><button id="auth-open" type="button" class="btn btn-ghost btn-sm">התחברות וסנכרון</button><span id="auth-name" hidden></span></div>
         </div>
       </div>
+      <div id="auth-sync-status" class="container sync-summary" role="status" dir="rtl"></div>
     </nav>
 
     <main class="app-main container">
       <div class="workspace-tabs" role="tablist" aria-label="אזורי הלימודים" dir="rtl">
-        <button type="button" class="liquid-button" role="tab" id="tab-home" aria-controls="panel-home" aria-selected="true" tabindex="0" data-panel="home">בית</button>
-        <button type="button" class="liquid-button" role="tab" id="tab-tasks" aria-controls="panel-tasks" aria-selected="false" tabindex="-1" data-panel="tasks">המטלות שלי</button>
-        <button type="button" class="liquid-button" role="tab" id="tab-exams" aria-controls="panel-exams" aria-selected="false" tabindex="-1" data-panel="exams">המבחנים שלי</button>
-        <button type="button" class="liquid-button" role="tab" id="tab-calendar" aria-controls="panel-calendar" aria-selected="false" tabindex="-1" data-panel="calendar">לוח שנה</button>
-        <button type="button" class="liquid-button" role="tab" id="tab-files" aria-controls="panel-files" aria-selected="false" tabindex="-1" data-panel="files">קבצים</button>
+        <button type="button" role="tab" id="tab-home" aria-controls="panel-home" aria-selected="true" tabindex="0" data-panel="home">בית</button>
+        <button type="button" role="tab" id="tab-pomodoro" aria-controls="panel-pomodoro" aria-selected="false" tabindex="-1" data-panel="pomodoro">מיקוד</button>
+        <button type="button" role="tab" id="tab-hours" aria-controls="panel-hours" aria-selected="false" tabindex="-1" data-panel="hours">שעות</button>
+        <button type="button" role="tab" id="tab-tasks" aria-controls="panel-tasks" aria-selected="false" tabindex="-1" data-panel="tasks">המטלות שלי</button>
+        <button type="button" role="tab" id="tab-exams" aria-controls="panel-exams" aria-selected="false" tabindex="-1" data-panel="exams">המבחנים שלי</button>
+        <button type="button" role="tab" id="tab-calendar" aria-controls="panel-calendar" aria-selected="false" tabindex="-1" data-panel="calendar">לוח שנה</button>
+        <button type="button" role="tab" id="tab-files" aria-controls="panel-files" aria-selected="false" tabindex="-1" data-panel="files">קבצים</button>
       </div>
+
+      <!-- ======================= HOME PANEL ======================= -->
       <section id="panel-home" class="workspace-panel home-space" role="tabpanel" aria-labelledby="tab-home">
-        <header class="home-date" dir="rtl"><h1>ההתקדמות שלי</h1><p id="greeting-sub"></p></header>
-        <div class="home-heart-area">
-          <div class="heart-stage" id="heart-stage" role="meter" aria-label="מילוי הלב לפי המטלות שנותרו" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-            <div class="heart-art"><img class="heart-empty" src="assets/heart.png" alt="" width="1103" height="1426"><img class="heart-color" src="assets/heart.png" alt="" width="1103" height="1426"></div>
+        <section class="sb-stage home-hero-stage" aria-labelledby="home-hero-title">
+          <div class="sb-stage-grid" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
           </div>
-          <div class="home-progress" dir="rtl"><strong dir="ltr"><span id="heart-percent">100</span>%</strong></div>
+
+          <div class="sb-hero-body">
+            <div class="sb-sculpture-zone">
+              <div class="sb-sculpture-stage-core">
+                <div class="sb-ambient-aura" aria-hidden="true"></div>
+                <div class="sb-light-ring" aria-hidden="true"></div>
+                <div class="heart-stage" id="heart-stage" role="meter" aria-label="מילוי הלב לפי המטלות שנותרו" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+                  <div class="heart-art"><img class="heart-empty" src="assets/heart.png" alt="" width="1103" height="1426" /><img class="heart-color" src="assets/heart.png" alt="" width="1103" height="1426" /></div>
+                </div>
+              </div>
+
+              <div class="sb-heart-telemetry" dir="rtl">
+                <span class="sb-heart-telemetry-label">מד המטלות</span>
+                <span class="sb-heart-telemetry-val" dir="ltr"><span id="heart-percent">100</span>%</span>
+                <span id="heart-left" class="sb-heart-telemetry-sub" role="status">0 מטלות לביצוע</span>
+                <span class="sb-heart-telemetry-divider" aria-hidden="true"></span>
+                <span class="sb-heart-telemetry-hours">
+                  <span>שעות לימוד היום</span>
+                  <span id="home-study-hours">0 ש׳ 0 דק׳</span>
+                </span>
+              </div>
+            </div>
+
+            <div class="sb-hero-editorial">
+              <div>
+                <div class="sb-hero-kicker">סביבת לימודים אישית</div>
+                <h1 class="sb-hero-title" id="home-hero-title">מרחב מיקוד <br /><em>ללימודים.</em></h1>
+              </div>
+
+              <div class="sb-hero-meta">
+                <p class="sb-hero-copy">פומודורו, שעות לימוד לפי מקצוע, הגשות קרובות וחומרי קורס — מסונכרנים ומוכנים לעבודה שקטה.</p>
+                <div class="sb-hero-actions">
+                  <button type="button" class="btn btn-primary" data-open-panel="pomodoro"><span data-icon="timer"></span> התחל פומודורו</button>
+                  <button type="button" class="btn btn-ghost" data-open-panel="hours">סיכום שעות</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="sb-grid-2">
+          <section class="sb-panel home-focus-card" dir="rtl" aria-labelledby="home-focus-title">
+            <div class="sb-panel-head">
+              <div class="sb-panel-title-wrap">
+                <span class="sb-panel-kicker">פומודורו מהיר</span>
+                <h2 class="sb-panel-title" id="home-focus-title">סשן מיקוד פעיל</h2>
+              </div>
+            </div>
+            <div id="home-focus" class="task-focus"></div>
+            <div class="sb-panel-foot">
+              <span>כל סשן שמושלם נספר אוטומטית בשעות המקצוע</span>
+              <button type="button" class="sb-text-link" data-open-panel="pomodoro">מסך מיקוד מלא ‹</button>
+            </div>
+          </section>
+
+          <section class="sb-panel home-hours-card" dir="rtl" aria-labelledby="home-hours-title">
+            <div class="sb-panel-head">
+              <div class="sb-panel-title-wrap">
+                <span class="sb-panel-kicker">סיכום שעות</span>
+                <h2 class="sb-panel-title" id="home-hours-title">שעות לפי מקצוע</h2>
+              </div>
+              <div class="sb-segment" role="group" aria-label="תצוגת שעות יומית או שבועית">
+                <button type="button" data-home-hours="day" aria-pressed="true">היום</button>
+                <button type="button" data-home-hours="week" aria-pressed="false">השבוע</button>
+              </div>
+            </div>
+            <div class="sb-total-banner">
+              <span class="sb-total-label">סה״כ זמן מיקוד</span>
+              <span id="home-hours-total" class="sb-total-num">0 ש׳ 0 דק׳</span>
+            </div>
+            <ul id="home-hours-subjects" class="study-hours-list"></ul>
+            <div class="sb-panel-foot">
+              <span>מבוסס על סשני מיקוד שהושלמו</span>
+              <button type="button" class="sb-text-link" data-open-panel="hours">לפירוט יומי ושבועי ‹</button>
+            </div>
+          </section>
         </div>
-        <div class="home-stats" dir="rtl"><span id="heart-left" role="status">0 מטלות לביצוע</span><button id="quick-add-task" type="button" class="btn btn-primary"><span data-icon="plus"></span> מטלה חדשה</button></div>
+
         <section class="home-deadlines card" dir="rtl" aria-labelledby="home-deadlines-title">
-          <div class="home-deadlines-head"><h2 id="home-deadlines-title">הגשות קרובות</h2>
+          <div class="home-deadlines-head">
+            <div class="sb-panel-title-wrap">
+              <span class="sb-panel-kicker">סדר עדיפויות</span>
+              <h2 id="home-deadlines-title">הגשות קרובות</h2>
+            </div>
             <button id="show-all-tasks" class="btn btn-ghost btn-sm" type="button">הצגת כל המטלות ‹</button>
+            <button id="quick-add-task" type="button" class="btn btn-primary btn-sm"><span data-icon="plus"></span> מטלה חדשה</button>
           </div>
           <ul id="home-deadline-list"></ul>
         </section>
+
         <section class="home-courses" dir="rtl" aria-labelledby="home-courses-title">
           <div class="course-section-head">
-            <h2 id="home-courses-title">הקורסים שלי</h2>
+            <div class="sb-panel-title-wrap">
+              <span class="sb-panel-kicker">ספריית קורסים</span>
+              <h2 id="home-courses-title">הקורסים שלי</h2>
+            </div>
             <button id="add-course" class="btn btn-ghost" type="button" aria-haspopup="dialog"><span data-icon="plus"></span> הוספת קורס</button>
           </div>
           <p id="course-status" class="workspace-status" role="status"></p>
@@ -72,20 +150,152 @@
           <input id="course-files" type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif,.heic,.heif,.doc,.docx,.ppt,.pptx,.txt,.csv,.zip" hidden />
         </section>
       </section>
-      <section id="panel-tasks" class="workspace-panel" role="tabpanel" aria-labelledby="tab-tasks" hidden><div class="tasks-layout">          <section class="card checklist-card" aria-labelledby="checklist-title" dir="rtl">
+
+      <!-- ======================= FOCUS PANEL ======================= -->
+      <section id="panel-pomodoro" class="workspace-panel" dir="rtl" role="tabpanel" aria-labelledby="tab-pomodoro" hidden>
+        <div class="subpage-topbar">
+          <button id="pomodoro-back-btn" class="btn btn-ghost btn-sm" type="button" data-back-home><span data-icon="arrow-right"></span> חזרה לבית</button>
+          <button type="button" class="sb-text-link" data-open-panel="hours">לסיכום השעות והסטטיסטיקה ‹</button>
+        </div>
+        <div class="sb-stage pomodoro-hero-stage">
+          <div class="sb-stage-grid" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <div class="pomodoro-header">
+            <div>
+              <div class="sb-hero-kicker">סטודיו פומודורו · ללא הסחות</div>
+              <h1 id="pomodoro-title" tabindex="-1">פומודורו · זמן להתרכז</h1>
+            </div>
+          </div>
+          <div class="pomodoro-layout">
+            <section class="pomodoro-stage"><div id="standalone-focus" class="task-focus"></div></section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ======================= HOURS PANEL ======================= -->
+      <section id="panel-hours" class="workspace-panel" dir="rtl" role="tabpanel" aria-labelledby="tab-hours" hidden>
+        <section id="focus-statistics" class="focus-statistics">
+          <div class="sb-stage hours-hero-stage">
+            <div class="sb-stage-grid" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <div class="focus-stats-header">
+              <div>
+                <div class="sb-hero-kicker">אנליטיקת למידה · גרף שבועי</div>
+                <h1>שעות הלימוד שלי</h1>
+                <p id="focus-week-title" class="focus-week-range"></p>
+              </div>
+              <div class="hours-hero-controls">
+                <div class="hours-date-picker">
+                  <label class="form-label" for="focus-week">שבוע לפי תאריך</label>
+                  <input id="focus-week" class="form-input" type="date" />
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" data-open-panel="pomodoro"><span data-icon="timer"></span> מעבר למיקוד</button>
+              </div>
+            </div>
+
+            <div class="hours-hero-chart-box">
+              <div class="hours-chart-bar-head">
+                <div>
+                  <span class="sb-panel-kicker">חלוקה שבועית</span>
+                  <h2>שעות לפי יום ומקצוע</h2>
+                </div>
+                <span class="hours-chart-hint">לחץ על יום לפירוט שעות הלימוד שלו</span>
+              </div>
+              <div id="focus-chart" class="focus-chart focus-chart-hero" role="group" aria-label="שעות הלימוד בכל יום בשבוע"></div>
+              <div id="focus-chart-legend" class="focus-chart-legend" aria-label="מקרא מקצועות"></div>
+            </div>
+
+            <div class="hours-trend-box">
+              <div class="hours-chart-bar-head">
+                <div>
+                  <span class="sb-panel-kicker">מגמת התקדמות</span>
+                  <h3>המגמה השבועית</h3>
+                </div>
+              </div>
+              <div id="focus-line-chart" class="focus-line-chart focus-line-chart-hero"></div>
+            </div>
+          </div>
+
+          <div class="hours-bottom-metrics">
+            <section class="card study-hours" aria-labelledby="study-hours-title">
+              <span class="sb-panel-kicker">פירוט לפי מקצוע</span>
+              <h2 id="study-hours-title">שעות הלימוד לפי מקצוע</h2>
+              <p class="card-sub">הזמן נספר מסשנים שהושלמו, ביום סיום הסשן. סשנים ישנים מופיעים תחת ״ללא שיוך״.</p>
+              <div class="study-hours-grid">
+                <section aria-labelledby="study-day-title">
+                  <h3 id="study-day-title">סיכום יומי <span id="study-day-total"></span></h3>
+                  <div>
+                    <label class="form-label" for="study-day">יום להצגה</label>
+                    <input id="study-day" class="form-input" type="date" />
+                  </div>
+                  <ul id="study-day-subjects" class="study-hours-list"></ul>
+                </section>
+                <section aria-labelledby="study-week-title">
+                  <h3 id="study-week-title">סיכום שבועי <span id="study-week-total"></span></h3>
+                  <p class="card-sub">לשבוע שנבחר למעלה, מיום ראשון עד שבת.</p>
+                  <ul id="study-week-subjects" class="study-hours-list"></ul>
+                </section>
+              </div>
+            </section>
+
+            <section class="card hours-sessions-card" aria-labelledby="hours-sessions-title">
+              <div class="hours-sessions-head">
+                <div>
+                  <span class="sb-panel-kicker">מדדי התמדה</span>
+                  <h2 id="hours-sessions-title">כמות סשנים שבועית וחודשית</h2>
+                  <p class="card-sub">כל סשן שמסתיים במלואו נספר פעם אחת ומסתנכרן בין המכשירים כשמחוברים לחשבון.</p>
+                </div>
+                <div class="hours-month-picker">
+                  <label class="form-label" for="focus-month">סיכום חודשי</label>
+                  <input id="focus-month" class="form-input" type="month" />
+                </div>
+              </div>
+              <div class="focus-kpi-row">
+                <div class="focus-kpi"><span class="focus-kpi-label">סשנים בשבוע הנבחר</span><p id="focus-week-total" role="status"></p></div>
+                <div class="focus-kpi"><span class="focus-kpi-label">סשנים בחודש הנבחר</span><p id="focus-month-total" class="focus-month-total" role="status"></p></div>
+              </div>
+            </section>
+
+            <section class="sb-panel hours-history-card" aria-labelledby="focus-log-title">
+              <div class="sb-panel-head">
+                <div class="sb-panel-title-wrap">
+                  <span class="sb-panel-kicker">היסטוריית מיקוד</span>
+                  <h2 id="focus-log-title">סשני מיקוד שהושלמו</h2>
+                </div>
+              </div>
+              <ul id="focus-session-log" class="focus-session-log"></ul>
+            </section>
+          </div>
+        </section>
+      </section>
+
+      <!-- ======================= TASKS PANEL ======================= -->
+      <section id="panel-tasks" class="workspace-panel" dir="rtl" role="tabpanel" aria-labelledby="tab-tasks" hidden>
+        <div class="tasks-layout">
+          <section class="card checklist-card" aria-labelledby="checklist-title" dir="rtl">
             <div class="card-head">
               <span data-icon="list-checks"></span>
-              <h2 id="checklist-title">המטלות שלי</h2>
+              <h1 id="checklist-title">המטלות שלי</h1>
               <span class="spacer"></span>
-              <button class="btn btn-ghost btn-sm" type="button" id="add-task-btn">
+              <button class="btn btn-primary btn-sm" type="button" id="add-task-btn">
                 <span data-icon="plus"></span> מטלה חדשה
               </button>
             </div>
-            <p class="task-count" id="progress-label" role="status">0 מטלות לביצוע</p>
+            <div class="task-header-meta">
+              <p class="task-count" id="progress-label" role="status">0 מטלות לביצוע</p>
+              <div class="bulb-legend" aria-label="מקרא מנורות סטטוס">
+                <span class="bulb-legend-item"><i class="bulb-dot bulb-dot-red" aria-hidden="true"></i>לא התחלתי</span>
+                <span class="bulb-legend-item"><i class="bulb-dot bulb-dot-yellow" aria-hidden="true"></i>במהלך ביצוע</span>
+                <span class="bulb-legend-item"><i class="bulb-dot bulb-dot-green" aria-hidden="true"></i>הושלמה</span>
+              </div>
+            </div>
             <div class="task-toolbar">
               <div class="filter-row" role="group" aria-label="סינון מטלות">
-                <button class="filter-btn" type="button" data-filter="todo" aria-pressed="true">לביצוע</button>
-                <button class="filter-btn" type="button" data-filter="all" aria-pressed="false">הכול</button>
+                <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">הכול</button>
+                <button class="filter-btn" type="button" data-filter="todo" aria-pressed="false">לביצוע</button>
+                <button class="filter-btn" type="button" data-filter="in_progress" aria-pressed="false">במהלך ביצוע</button>
                 <button class="filter-btn" type="button" data-filter="done" aria-pressed="false">הושלמו</button>
                 <button class="filter-btn" type="button" data-filter="archived" aria-pressed="false">ארכיון</button>
               </div>
@@ -96,23 +306,41 @@
                   <option value="subject">נושא / קורס</option>
                 </select>
               </div>
+              <div class="task-search-row">
+                <div class="task-search-wrap">
+                  <label class="visually-hidden" for="task-search">חיפוש מטלות</label>
+                  <input class="form-input task-search-input" id="task-search" type="search" placeholder="חיפוש לפי שם מטלה או קורס…" autocomplete="off" />
+                </div>
+                <div class="task-course-filter-wrap">
+                  <label class="visually-hidden" for="task-course-filter">סינון לפי קורס</label>
+                  <select class="form-select" id="task-course-filter">
+                    <option value="">כל הקורסים</option>
+                  </select>
+                </div>
+              </div>
             </div>
             <ul class="task-list" id="task-list"></ul>
-          </section>          <section class="card plan-card" aria-labelledby="plan-title">
+          </section>
+
+          <section class="card plan-card" dir="rtl" aria-labelledby="plan-title">
             <div class="card-head">
-              <span data-icon="calendar"></span>
+              <span data-icon="timer"></span>
               <h2 id="plan-title">מיקוד במטלה</h2>
             </div>
             <div id="plan-area"></div>
-          </section></div></section>
+          </section>
+        </div>
+      </section>
+
+      <!-- ======================= FILES & ACCOUNT PANEL ======================= -->
       <section id="panel-files" class="workspace-panel files-layout" dir="rtl" role="tabpanel" aria-labelledby="tab-files" hidden>
         <section class="card library-card" aria-labelledby="library-title">
-          <div class="card-head"><span data-icon="book-open"></span><h2 id="library-title">חומרי הלימוד שלי</h2></div>
-          <p class="card-sub">קבצי הקורסים נשמרים בדפדפן הזה בלבד.</p>
+          <div class="card-head"><span data-icon="book-open"></span><h1 id="library-title">חומרי הלימוד שלי</h1></div>
+          <p class="card-sub">קבצי הקורסים נשמרים במכשיר ומסתנכרנים אוטומטית כשמחוברים לחשבון.</p>
           <div class="library-upload">
             <div>
               <label class="form-label" for="library-course">קורס</label>
-              <input class="form-input" id="library-course" placeholder="למשל אלגברה לינארית" />
+              <input class="form-input" id="library-course" list="course-suggestions" placeholder="למשל אלגברה לינארית" autocomplete="off" />
             </div>
             <label class="btn btn-primary file-pick">
               <span data-icon="upload"></span> הוספת קבצים
@@ -123,8 +351,28 @@
           <p id="library-status" class="workspace-status" role="status"></p>
           <ul id="library-list" class="task-list"></ul>
         </section>
+
         <div class="files-sidebar">
-          <!-- SYNC_PANEL -->
+          <section class="card" id="sync-panel" dir="rtl" aria-labelledby="sync-title">
+            <div class="card-head"><span data-icon="rotate-ccw"></span><h2 id="sync-title">סנכרון בין מכשירים</h2></div>
+            <p class="card-sub">מטלות, קבצים, מבחנים ופומודורו — נשמרים ומסתנכרנים אוטומטית בכל המכשירים.</p>
+            <form id="sync-auth">
+              <button class="btn btn-ghost" type="button" id="sync-google" hidden>המשך עם Google</button>
+              <label class="form-label" for="sync-email">דוא״ל</label>
+              <input class="form-input" id="sync-email" type="email" autocomplete="email" required />
+              <label class="form-label" for="sync-password">סיסמה</label>
+              <input class="form-input" id="sync-password" type="password" autocomplete="current-password" minlength="6" required />
+              <div class="file-actions">
+                <button class="btn btn-primary" type="submit" value="login">התחברות</button>
+                <button class="btn btn-ghost" type="submit" value="signup">יצירת חשבון</button>
+              </div>
+            </form>
+            <div id="sync-actions" hidden>
+              <p id="sync-user" dir="auto"></p>
+            </div>
+            <p id="sync-status" class="workspace-status"></p>
+          </section>
+
           <section class="card" aria-labelledby="backup-title">
             <div class="card-head"><span data-icon="layers"></span><h2 id="backup-title">גיבוי מטלות</h2></div>
             <p class="card-sub">הורדת מטלות כקובץ או ייבוא מגיבוי קיים.</p>
@@ -138,45 +386,68 @@
           </section>
         </div>
       </section>
+
+      <!-- ======================= EXAMS PANEL ======================= -->
       <section id="panel-exams" class="workspace-panel card" dir="rtl" role="tabpanel" aria-labelledby="tab-exams" hidden>
-        <div class="card-head"><span data-icon="graduation-cap"></span><h1>המבחנים שלי</h1><span class="spacer"></span><button id="add-exam" type="button" class="btn btn-primary"><span data-icon="plus"></span> מבחן חדש</button></div>
-        <p id="exam-status" class="workspace-status" role="status"></p><div id="exam-list" class="exam-grid"></div>
+        <div class="card-head">
+          <span data-icon="graduation-cap"></span>
+          <h1 id="exams-title">המבחנים שלי</h1>
+          <span class="spacer"></span>
+          <button id="add-exam" type="button" class="btn btn-primary"><span data-icon="plus"></span> מבחן חדש</button>
+        </div>
+        <p id="exam-status" class="workspace-status" role="status"></p>
+        <div id="exam-list" class="exam-grid"></div>
       </section>
+
+      <!-- ======================= CALENDAR PANEL ======================= -->
       <section id="panel-calendar" class="workspace-panel card" dir="rtl" role="tabpanel" aria-labelledby="tab-calendar" hidden>
-        <div class="calendar-toolbar"><h1 id="calendar-title"></h1><div><button id="calendar-prev" type="button" class="btn btn-ghost btn-sm">הקודם</button><button id="calendar-today" type="button" class="btn btn-ghost btn-sm">החודש</button><button id="calendar-next" type="button" class="btn btn-ghost btn-sm">הבא</button></div></div>
-        <p class="card-sub">תאריכי הגשה ומבחנים <span class="calendar-key">● מטלה <span>● מבחן</span></span></p>
-        <div class="calendar-scroll"><div id="calendar-grid" class="calendar-grid"></div></div>
+        <div class="calendar-toolbar">
+          <h1 id="calendar-title"></h1>
+          <div class="calendar-controls">
+            <div class="calendar-view-switch" role="group" aria-label="תצוגת לוח שנה">
+              <button id="calendar-view-grid" type="button" class="filter-btn" data-calendar-view="grid" aria-pressed="true">חודש</button>
+              <button id="calendar-view-agenda" type="button" class="filter-btn" data-calendar-view="agenda" aria-pressed="false">סדר יום</button>
+            </div>
+            <div class="calendar-nav">
+              <button id="calendar-prev" type="button" class="btn btn-ghost btn-sm">הקודם</button>
+              <button id="calendar-today" type="button" class="btn btn-ghost btn-sm">החודש</button>
+              <button id="calendar-next" type="button" class="btn btn-ghost btn-sm">הבא</button>
+            </div>
+          </div>
+        </div>
+        <p class="card-sub calendar-legend">תאריכי הגשה ומבחנים <span class="calendar-key"><span class="calendar-key-task">● מטלה</span> <span class="calendar-key-exam">● מבחן</span></span></p>
+        <div id="calendar-scroll" class="calendar-scroll" role="region" aria-labelledby="calendar-title" tabindex="0"><div id="calendar-grid" class="calendar-grid"></div></div>
+        <div id="calendar-agenda" class="calendar-agenda" hidden></div>
         <p id="calendar-note" class="card-sub"></p>
       </section>
+
+      <!-- ======================= COURSE DETAIL SUBPAGE ======================= -->
       <section id="panel-course" class="workspace-panel" dir="rtl" aria-labelledby="course-dialog-title" hidden>
-        <button class="btn btn-ghost" type="button" data-back-home>חזרה לבית</button>
-        <header class="course-section-head"><h1 id="course-dialog-title" tabindex="-1"></h1><button id="course-dialog-upload" class="btn btn-primary" type="button">הוספת קבצים ותמונות</button></header>
+        <div class="subpage-topbar">
+          <button id="course-back-btn" class="btn btn-ghost btn-sm" type="button" data-back-home><span data-icon="arrow-right"></span> חזרה לקורסים</button>
+        </div>
+        <header class="course-section-head course-page-head">
+          <div>
+            <h1 id="course-dialog-title" tabindex="-1"></h1>
+            <p id="course-page-summary" class="course-page-summary"></p>
+          </div>
+          <div class="course-page-actions">
+            <button id="course-add-task" class="btn btn-ghost" type="button"><span data-icon="plus"></span> מטלה חדשה לקורס</button>
+            <button id="course-dialog-upload" class="btn btn-primary" type="button"><span data-icon="upload"></span> הוספת קבצים ותמונות</button>
+          </div>
+        </header>
         <p id="course-dialog-status" class="workspace-status" role="status"></p>
         <div class="course-detail-grid">
-          <section class="card"><h2>הגשות קרובות</h2><ul id="course-deadlines" class="course-file-list"></ul></section>
+          <section class="card course-deadlines-card"><h2>הגשות קרובות</h2><ul id="course-deadlines" class="course-file-list"></ul></section>
           <section class="card"><h2>חומרי לימוד</h2><ul id="course-dialog-files" class="course-file-list"></ul></section>
           <section class="card"><h2>צילומי מסך ותמונות</h2><ul id="course-images" class="course-file-list"></ul></section>
         </div>
       </section>
-      <section id="panel-pomodoro" class="workspace-panel" dir="rtl" aria-labelledby="pomodoro-title" hidden>
-        <button class="btn btn-ghost" type="button" data-back-home>חזרה לבית</button>
-        <h1 id="pomodoro-title" tabindex="-1">פומודורו · זמן להתרכז</h1>
-        <div class="pomodoro-layout">
-          <section class="pomodoro-stage"><div id="standalone-focus" class="task-focus"></div></section>
-          <section id="focus-statistics" class="card focus-statistics"><h2>הסשנים שלי</h2><p>כל סשן שמסתיים במלואו נספר אוטומטית. הנתונים נשמרים בדפדפן הזה.</p>
-            <label class="form-label" for="focus-week">שבוע לפי תאריך</label><input id="focus-week" class="form-input" type="date">
-            <p id="focus-week-title"></p>
-            <div class="focus-charts">
-              <section class="focus-chart-panel"><h3>סשנים לפי יום</h3><div id="focus-chart" class="focus-chart" aria-label="סשנים שהושלמו בכל יום בשבוע"></div></section>
-              <section class="focus-chart-panel"><h3>המגמה השבועית</h3><div id="focus-line-chart" class="focus-line-chart"></div></section>
-            </div>
-            <p id="focus-week-total" role="status"></p>
-            <label class="form-label" for="focus-month">סיכום חודשי</label><input id="focus-month" class="form-input" type="month">
-            <p id="focus-month-total" class="focus-month-total" role="status"></p>
-          </section>
-        </div>
-      </section>
     </main>
+
+    <footer class="account-footer container" id="account-footer" dir="rtl" hidden>
+      <button id="auth-logout" type="button" class="btn account-logout">התנתקות</button>
+    </footer>
   </div>
 
   <!-- Modal + toast mount points -->
@@ -195,6 +466,7 @@
       </div>
     </form>
   </dialog>
+
   <dialog id="course-file-preview" class="course-sheet" dir="rtl" aria-labelledby="course-preview-title">
     <form method="dialog" class="course-dialog-head">
       <h2 id="course-preview-title" dir="auto"></h2>
@@ -206,6 +478,7 @@
       <a id="course-preview-download" class="btn btn-ghost">הורדה</a>
     </div>
   </dialog>
+
   <dialog id="task-completion-dialog" dir="rtl" aria-labelledby="task-completion-title" aria-describedby="task-completion-name">
     <form method="dialog">
       <h2 id="task-completion-title">סיימת את המטלה?</h2>
@@ -216,31 +489,44 @@
       </div>
     </form>
   </dialog>
-  <dialog id="auth-dialog" dir="rtl" aria-labelledby="auth-title">
-    <button id="auth-close" class="icon-btn" type="button" aria-label="סגירה">×</button>
-    <h2 id="auth-title">ברוכים הבאים ל־StudyBrain</h2>
-    <p>התחברות עם חשבון Google שלך.</p>
-    <div id="google-signin-button"></div>
-    <p id="auth-status" role="status"></p>
-    <p class="card-sub">המטלות והקבצים נשמרים בדפדפן הזה. ההתחברות אינה מסנכרנת אותם לענן.</p>
-  </dialog>
+
   <dialog id="exam-dialog" dir="rtl" aria-labelledby="exam-dialog-title">
     <form id="exam-form">
       <h2 id="exam-dialog-title">הוספת מבחן</h2>
-      <label for="exam-title" class="form-label">שם המבחן</label><input id="exam-title" class="form-input" required maxlength="160" placeholder="למשל: מבחן סמסטר א׳">
-      <label for="exam-course" class="form-label">קורס</label><input id="exam-course" class="form-input" required maxlength="120">
-      <div class="form-row"><div><label for="exam-date" class="form-label">תאריך</label><input id="exam-date" class="form-input" type="date" required></div><div><label for="exam-time" class="form-label">שעה (רשות)</label><input id="exam-time" class="form-input" type="time"></div></div>
-      <label for="exam-location" class="form-label">מיקום (רשות)</label><input id="exam-location" class="form-input" maxlength="160">
-      <p id="exam-form-error" role="alert"></p><div class="exam-actions"><button type="submit" class="btn btn-primary">שמירה</button><button id="exam-cancel" type="button" class="btn btn-ghost">ביטול</button></div>
+      <label for="exam-title" class="form-label">שם המבחן</label>
+      <input id="exam-title" class="form-input" required maxlength="160" placeholder="למשל: מבחן סמסטר א׳" autocomplete="off" />
+      <label for="exam-course" class="form-label">קורס</label>
+      <input id="exam-course" class="form-input" list="course-suggestions" required maxlength="120" autocomplete="off" />
+      <div class="form-row">
+        <div>
+          <label for="exam-date" class="form-label">תאריך</label>
+          <input id="exam-date" class="form-input" type="date" required />
+        </div>
+        <div>
+          <label for="exam-time" class="form-label">שעה (רשות)</label>
+          <input id="exam-time" class="form-input" type="time" />
+        </div>
+      </div>
+      <label for="exam-location" class="form-label">מיקום (רשות)</label>
+      <input id="exam-location" class="form-input" maxlength="160" />
+      <p id="exam-form-error" class="form-error" role="alert"></p>
+      <div class="exam-actions">
+        <button type="submit" class="btn btn-primary">שמירה</button>
+        <button id="exam-cancel" type="button" class="btn btn-ghost">ביטול</button>
+      </div>
     </form>
   </dialog>
-  <script src="js/auth.js?v=qa-5" defer></script>
-  <script src="js/icons.js?v=qa-5"></script>
+
+  <datalist id="course-suggestions"></datalist>
+  <script src="js/account-storage.js?v=sync-2"></script>
+  <script src="js/icons.js?v=forest-1"></script>
   <script src="js/data.js?v=qa-5"></script>
-  <script src="js/pomodoro.js?v=focus-minimal-4"></script>
-  <script src="js/task-backup.js?v=focus-calendar-2"></script>
-  <script src="js/app.js?v=focus-minimal-4"></script>
-  <script src="js/library.js?v=focus-minimal-4"></script>
-  <script src="js/workspace.js?v=focus-minimal-4"></script>
+  <script src="js/study-stats.js?v=subject-hours-1"></script>
+  <script src="js/pomodoro.js?v=forest-1"></script>
+  <script src="js/task-backup.js?v=forest-1"></script>
+  <script src="js/app.js?v=forest-1"></script>
+  <script src="js/library.js?v=auto-sync-4"></script>
+  <script src="js/workspace.js?v=obsidian-1"></script>
+  <script type="module" src="js/sync.js?v=sync-subjects-2"></script>
 </body>
 </html>

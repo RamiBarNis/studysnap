@@ -46,3 +46,37 @@ and calendar placement. At 390px, page width was 390px without horizontal overfl
 Personal main-origin tasks were not changed. File upload/import UI could not be
 verified because the Chrome extension has file access disabled; backup parsing
 and merge behavior were tested separately. No Google login/cloud sync claim.
+
+## Automatic account sync — 2026-11-24
+
+Implemented Supabase account-scoped offline caches, automatic reconciliation with
+compare-and-swap revisions, Realtime notifications, reconnect/foreground refresh,
+and a 15-second fallback. Sync includes tasks, task PDFs, library/course files,
+course names, exams, active timers and deduplicated completed sessions. First
+login imports the browser's legacy guest workspace. Google OAuth is not enabled
+in the project; the app uses the existing email/password login and only shows
+Google when the provider is configured.
+
+Validation: 19 Node unit tests and 6 Python/server tests passed. Real Chrome
+contexts with two disposable confirmed Supabase users verified automatic task
+and PDF byte transfer, shared active timer, offline concurrent field merging,
+completion deduplication across reloads, exams/courses, attachment deletion,
+account separation and logout/account switching. 390px mobile layout has no
+horizontal page overflow. Access checks confirmed another account cannot read a
+workspace, download its objects, or upload into its storage folder. No personal
+workspace records were used by these checks.
+
+Database migration enables Realtime for the existing RLS-protected workspace and
+adds an owner-only private file bucket. Supabase security advisors reported no
+new data-access findings; the existing disabled leaked-password protection
+warning remains. Recovery snapshots retain latest pre-apply and conflicting
+versions; removed/replaced local files are archived in a separate IndexedDB.
+
+Production: https://studybrain-chi.vercel.app
+Browser regression entry point: tests/sync-browser.cjs (disposable accounts only).
+Actual iPhone/iPad hardware and Google OAuth were not tested. Closed mobile apps
+refresh when reopened; offline editing requires an already-open app page.
+
+The complete browser regression also passed against the production alias after
+deployment, with no page errors. Fixture objects were removed through Storage,
+test sessions revoked, and both disposable auth users deleted after verification.

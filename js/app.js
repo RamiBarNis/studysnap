@@ -1,5 +1,5 @@
 /* StudyBrain — app logic (no framework, no build step).
-   State lives in memory; theme, last view, and tasks persist in localStorage. */
+   State lives in memory; theme, last view, and tasks persist in window.StudyBrainStorage. */
 (function () {
   "use strict";
 
@@ -9,10 +9,13 @@
 
   var state = {
     tasks: [],
-    filter: "todo",
+    filter: "all",
+    search: "",
+    courseFilter: "",
     resourceFilter: "All",
     detectedAdded: false,
     activeTaskId: null,
+    setupExercisesTaskId: null,
     lastFocusedEl: null
   };
 
@@ -20,7 +23,7 @@
   function saveTasks() {
     if (damagedStorage) { toast("הנתונים השמורים פגומים. השמירה נעצרה כדי לא לדרוס אותם.", "flag"); return false; }
     try {
-      localStorage.setItem(TASKS_KEY, JSON.stringify({
+      window.StudyBrainStorage.setItem(TASKS_KEY, JSON.stringify({
         tasks: state.tasks,
         detectedAdded: state.detectedAdded
       }));
@@ -28,14 +31,33 @@
     } catch (e) { toast("לא ניתן לשמור את השינוי בדפדפן. בדוק מקום פנוי ונסה שוב.", "flag"); return false; }
   }
 
+  function normalizeTaskList(tasks) {
+    return (Array.isArray(tasks) ? tasks : []).map(function (t) {
+      if (!t || typeof t !== "object") return t;
+      var subs = Array.isArray(t.subtasks) ? t.subtasks : [];
+      if (subs.length > 0) {
+        var doneCount = subs.filter(function (s) { return s && s.done; }).length;
+        if (t.completed && doneCount === 0) {
+          subs.forEach(function (s) { if (s) s.done = true; });
+          t.status = "completed";
+        } else {
+          syncTaskFromSubtasks(t);
+        }
+      } else {
+        t.status = t.completed ? "completed" : (t.status === "in_progress" ? "in_progress" : "not_started");
+      }
+      return t;
+    });
+  }
+
   function loadSavedTasks() {
     try {
-      var raw = localStorage.getItem(TASKS_KEY);
+      var raw = window.StudyBrainStorage.getItem(TASKS_KEY);
       if (!raw) return;
       var saved = JSON.parse(raw);
       if (!saved || !Array.isArray(saved.tasks)) throw Error("Invalid saved tasks");
       if (Array.isArray(saved.tasks)) {
-        state.tasks = window.StudyBrainBackup.parse(saved);
+        state.tasks = normalizeTaskList(window.StudyBrainBackup.parse(saved));
         state.detectedAdded = !!saved.detectedAdded;
       }
     } catch (e) { damagedStorage = true; toast("לא ניתן לטעון את המטלות השמורות. הנתונים המקוריים נשמרו ללא שינוי.", "flag"); }
@@ -60,7 +82,7 @@
   /* ---------- Theme ---------- */
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
-    try { localStorage.setItem("studysnap-theme", theme); } catch (e) { /* private mode */ }
+    try { window.StudyBrainStorage.setItem("studysnap-theme", theme); } catch (e) { /* private mode */ }
     $all(".theme-toggle").forEach(function (btn) {
       btn.innerHTML = icon(theme === "dark" ? "sun" : "moon");
       btn.setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
@@ -69,7 +91,7 @@
 
   function initTheme() {
     var saved = null;
-    try { saved = localStorage.getItem("studysnap-theme"); } catch (e) { /* ignore */ }
+    try { saved = window.StudyBrainStorage.getItem("studysnap-theme"); } catch (e) { /* ignore */ }
     var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
     applyTheme(saved || (prefersDark ? "dark" : "light"));
     $all(".theme-toggle").forEach(function (btn) {
@@ -102,26 +124,164 @@
   }
 
   /* ---------- Subject chip ---------- */
-  function subjectChip(name) {
-    var s = MOCK.subjects[name];
-    if (!s) return '<span class="chip">' + escapeHtml(name) + "</span>";
-    return '<span class="chip" style="color:' + s.color + ';background:' + s.bg + '">' + escapeHtml(name) + "</span>";
+  function displaySubject(name) {
+    return !name || name === "General" ? "כללי" : name;
   }
 
-  function prioBadge(p) {
-    var labels = { high: "גבוהה", medium: "בינונית", low: "נמוכה" };
-    return '<span class="prio prio-' + p + '">' + icon("flag") + labels[p] + "</span>";
+  function subjectChip(name) {
+    return '<span class="chip">' + escapeHtml(displaySubject(name)) + "</span>";
+  }
+
+  /* ---------- Task status bulb & exercise checklist helpers ---------- */
+  var MAX_EXERCISES = 100;
+
+  function getTaskStatus(task) {
+    if (!task) return "not_started";
+    var subs = Array.isArray(task.subtasks) ? task.subtasks : [];
+    if (subs.length > 0) {
+      var doneCount = subs.filter(function (s) { return s && s.done; }).length;
+      if (doneCount === subs.length) return "completed";
+      if (doneCount > 0) return "in_progress";
+      if (task.status === "in_progress") return "in_progress";
+      return "not_started";
+    }
+    if (task.completed) return "completed";
+    if (task.status === "in_progress") return "in_progress";
+    return "not_started";
+  }
+
+  function statusInfo(status) {
+    if (status === "completed") {
+      return { label: "הושלמה", next: "not_started", nextLabel: "לא התחלתי" };
+    }
+    if (status === "in_progress") {
+      return { label: "במהלך ביצוע", next: "completed", nextLabel: "הושלמה" };
+    }
+    return { label: "לא התחלתי", next: "in_progress", nextLabel: "במהלך ביצוע" };
+  }
+
+  function statusPill(status) {
+    var info = statusInfo(status);
+    return '<span class="task-status-pill status-' + status + '">' + escapeHtml(info.label) + "</span>";
+  }
+
+  function bulbButtonHtml(task, compact) {
+    var status = getTaskStatus(task);
+    var info = statusInfo(status);
+    return (
+      '<button class="task-bulb bulb-' + status + (compact ? " is-compact" : "") + '" type="button" ' +
+        'data-cycle-status="' + escapeHtml(task.id) + '" ' +
+        'title="' + escapeHtml(info.label + " · לחץ לשינוי ל״" + info.nextLabel + "״") + '" ' +
+        'aria-label="מצב המטלה ״' + escapeHtml(task.title) + '״: ' + escapeHtml(info.label) + '. לחץ לשינוי ל״' + escapeHtml(info.nextLabel) + '״">' +
+        '<span class="bulb-glow" aria-hidden="true"></span>' +
+        '<span class="bulb-icon" aria-hidden="true">' + icon("lightbulb") + "</span>" +
+      "</button>"
+    );
+  }
+
+  function buildExerciseList(count, existing) {
+    var n = Math.max(0, Math.min(MAX_EXERCISES, Math.floor(Number(count) || 0)));
+    var prev = Array.isArray(existing) ? existing.slice() : [];
+    if (n === prev.length) return prev;
+    if (n < prev.length) return prev.slice(0, n);
+    var next = prev.slice();
+    for (var i = prev.length + 1; i <= n; i++) {
+      next.push({ label: "תרגיל " + i, done: false });
+    }
+    return next;
+  }
+
+  function nextExerciseLabel(subtasks) {
+    var subs = Array.isArray(subtasks) ? subtasks : [];
+    var maxNum = subs.length;
+    subs.forEach(function (s) {
+      var m = s && typeof s.label === "string" && s.label.match(/(\d+)/);
+      if (m) {
+        var val = Number(m[1]);
+        if (val > maxNum) maxNum = val;
+      }
+    });
+    return "תרגיל " + (maxNum + 1);
+  }
+
+  function syncTaskFromSubtasks(task) {
+    var subs = Array.isArray(task.subtasks) ? task.subtasks : [];
+    if (!subs.length) return false;
+    var doneCount = subs.filter(function (s) { return s && s.done; }).length;
+    var becameComplete = false;
+    if (doneCount === subs.length) {
+      becameComplete = !task.completed;
+      task.completed = true;
+      task.status = "completed";
+    } else if (doneCount > 0) {
+      task.completed = false;
+      task.status = "in_progress";
+    } else {
+      task.completed = false;
+      task.status = "not_started";
+    }
+    return becameComplete;
+  }
+
+  function todayIso() {
+    return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jerusalem" }).format(new Date());
+  }
+
+  function formatDueMeta(due, completed) {
+    if (!due || due === "No deadline") return { html: "ללא מועד הגשה", cls: "" };
+    if (/^\d{4}-\d{2}-\d{2}$/.test(due)) {
+      var today = todayIso();
+      var formatted = '<bdi dir="ltr">' + due.split("-").reverse().join(".") + "</bdi>";
+      var days = Math.round((Date.parse(due) - Date.parse(today)) / 86400000);
+      if (days === 0) return { html: "להגשה היום", cls: completed ? "" : " due-today" };
+      if (days === 1) return { html: "להגשה מחר", cls: completed ? "" : " due-soon" };
+      if (days < 0 && !completed) return { html: "באיחור · " + formatted, cls: " due-overdue" };
+      return { html: "להגשה: " + formatted, cls: "" };
+    }
+    return { html: "להגשה: " + escapeHtml(due), cls: due === "Today" && !completed ? " due-today" : "" };
   }
 
   /* ---------- Checklist ---------- */
-  function visibleTasks() {
+  function statusFilteredTasks() {
     return state.tasks.filter(function (t) {
       if (state.filter === "archived") return !!t.archived;
       if (t.archived) return false;
-      if (state.filter === "todo") return !t.completed;
-      if (state.filter === "done") return t.completed;
+      var st = getTaskStatus(t);
+      if (state.filter === "todo") return st !== "completed";
+      if (state.filter === "in_progress") return st === "in_progress";
+      if (state.filter === "done") return st === "completed";
       return true;
     });
+  }
+
+  function visibleTasks() {
+    var query = state.search.trim().toLowerCase();
+    var course = state.courseFilter;
+    return statusFilteredTasks().filter(function (t) {
+      if (course && displaySubject(t.subject) !== course) return false;
+      if (query) {
+        var hay = (t.title + " " + displaySubject(t.subject) + " " + (t.description || "")).toLowerCase();
+        if (hay.indexOf(query) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  function updateTaskCourseFilter() {
+    var select = $("#task-course-filter");
+    if (!select) return;
+    var courses = Array.from(new Set(state.tasks.filter(function (t) {
+      return state.filter === "archived" ? !!t.archived : !t.archived;
+    }).map(function (t) {
+      return displaySubject(t.subject);
+    }))).sort(function (a, b) { return a.localeCompare(b, "he"); });
+    if (state.courseFilter && courses.indexOf(state.courseFilter) === -1) {
+      state.courseFilter = "";
+    }
+    select.innerHTML = '<option value="">כל הקורסים</option>' + courses.map(function (c) {
+      return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + "</option>";
+    }).join("");
+    select.value = state.courseFilter;
   }
 
   function dueKey(task) {
@@ -134,7 +294,7 @@
 
   function renderUpcoming(tasks) {
     var list = $("#home-deadline-list");
-    var today = new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Jerusalem"}).format(new Date());
+    var today = todayIso();
     var upcoming = tasks.filter(function (task) {
       return dueKey(task) !== "9999" && task.due >= today;
     }).sort(byDue).slice(0, 4);
@@ -144,19 +304,31 @@
       var relative = days === 0 ? "היום" : days === 1 ? "מחר" : "בעוד " + days + " ימים";
       return '<li><button type="button" class="deadline-card deadline-' + colors[index] +
         '" data-open="' + escapeHtml(task.id) + '"><strong>' + escapeHtml(task.title) +
-        '</strong><span>' + escapeHtml(task.subject) + '</span><span class="deadline-meta">' +
+        '</strong><span>' + escapeHtml(displaySubject(task.subject)) + '</span><span class="deadline-meta">' +
         '<time datetime="' + task.due + '" dir="ltr">' + task.due.split("-").reverse().join(".") +
         '</time><span>' + relative + '</span></span></button></li>';
     }).join("") || '<li class="card-sub">אין הגשות קרובות כרגע.</li>';
   }
 
   function renderProgress() {
-    var openTasks = state.tasks.filter(function (t) { return !t.archived && !t.completed; });
+    var activeTasks = state.tasks.filter(function (t) { return !t.archived; });
+    var openTasks = activeTasks.filter(function (t) { return getTaskStatus(t) !== "completed"; });
+    var doneTasksCount = activeTasks.length - openTasks.length;
     renderUpcoming(openTasks);
     var left = openTasks.length;
     var pct = Math.max(0, 100 - left * 10);
     var countLabel = left === 1 ? "מטלה אחת לביצוע" : left + " מטלות לביצוע";
-    $("#progress-label").textContent = countLabel;
+    var summaryLabel = doneTasksCount > 0
+      ? countLabel + " · " + (doneTasksCount === 1 ? "מטלה אחת הושלמה" : doneTasksCount + " הושלמו")
+      : countLabel;
+    var hasSubFilter = !!(state.search.trim() || state.courseFilter);
+    if (hasSubFilter) {
+      var shown = visibleTasks().length;
+      var total = statusFilteredTasks().length;
+      $("#progress-label").textContent = "מוצגות " + shown + " מתוך " + total + " מטלות · " + summaryLabel;
+    } else {
+      $("#progress-label").textContent = summaryLabel;
+    }
     $("#heart-left").textContent = countLabel;
     var heart = $("#heart-stage");
     var wasFull = heart.getAttribute("aria-valuenow") === "100";
@@ -164,46 +336,109 @@
     heart.setAttribute("aria-valuenow", String(pct));
     if (left > 0 || !wasFull) heart.classList.toggle("is-complete", left === 0);
     $("#heart-percent").textContent = pct;
-    $("#greeting-sub").textContent = new Date().toLocaleDateString("he-IL", {
-      timeZone: "Asia/Jerusalem", weekday: "long", day: "numeric", month: "long"
-    });
     window.dispatchEvent(new Event("studybrain-tasks-changed"));
   }
 
+  function renderTaskExercisesInline(t, status) {
+    var subs = Array.isArray(t.subtasks) ? t.subtasks : [];
+    var isSettingUp = state.setupExercisesTaskId === t.id;
+    if (subs.length > 0) {
+      var doneSub = subs.filter(function (s) { return s && s.done; }).length;
+      var pct = Math.round((doneSub / subs.length) * 100);
+      var pillsHtml = subs.map(function (s, idx) {
+        return (
+          '<button type="button" class="exercise-pill' + (s.done ? " is-done" : "") + '" ' +
+            'data-exercise-task="' + escapeHtml(t.id) + '" data-exercise-idx="' + idx + '" ' +
+            'role="checkbox" aria-checked="' + Boolean(s.done) + '">' +
+            '<span class="exercise-box" aria-hidden="true">' + icon("check") + "</span>" +
+            '<span class="exercise-label">' + escapeHtml(s.label || ("תרגיל " + (idx + 1))) + "</span>" +
+          "</button>"
+        );
+      }).join("");
+      return (
+        '<div class="task-exercises" aria-label="צ׳ק ליסט תרגילים במטלה">' +
+          '<div class="task-exercises-head">' +
+            '<span class="task-exercises-label">' + icon("list-checks") + " תרגילים במטלה (" + doneSub + "/" + subs.length + ")</span>" +
+            '<button type="button" class="exercise-add-btn" data-add-exercise="' + escapeHtml(t.id) + '" aria-label="הוספת תרגיל נוסף למטלה">' +
+              icon("plus") + " תרגיל" +
+            "</button>" +
+          "</div>" +
+          '<div class="exercise-pills">' + pillsHtml + "</div>" +
+          '<div class="task-exercise-progress" aria-hidden="true"><span class="task-exercise-progress-fill fill-' + status + '" style="width:' + pct + '%"></span></div>' +
+        "</div>"
+      );
+    }
+    if (isSettingUp) {
+      return (
+        '<div class="task-exercises task-exercises-setup">' +
+          '<label class="exercise-setup-label" for="setup-ex-' + escapeHtml(t.id) + '">כמה תרגילים במטלה?</label>' +
+          '<div class="exercise-setup-row">' +
+            '<input id="setup-ex-' + escapeHtml(t.id) + '" class="form-input exercise-setup-input" type="number" min="1" max="100" value="5" data-setup-input="' + escapeHtml(t.id) + '" />' +
+            '<button type="button" class="btn btn-primary btn-sm" data-confirm-setup="' + escapeHtml(t.id) + '">צור צ׳ק ליסט</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-cancel-setup>ביטול</button>' +
+          "</div>" +
+        "</div>"
+      );
+    }
+    return (
+      '<div class="task-exercises task-exercises-empty">' +
+        '<button type="button" class="exercise-setup-trigger" data-setup-exercises="' + escapeHtml(t.id) + '">' +
+          icon("plus") + " הוסף צ׳ק ליסט מספרי תרגילים" +
+        "</button>" +
+      "</div>"
+    );
+  }
+
   function renderTasks() {
+    updateTaskCourseFilter();
     var list = $("#task-list");
     var bySubject = $("#task-sort").value === "subject";
     var tasks = visibleTasks().sort(function (a, b) {
-      return (bySubject ? a.subject.localeCompare(b.subject, "he") : 0) || byDue(a, b);
+      return (bySubject ? displaySubject(a.subject).localeCompare(displaySubject(b.subject), "he") : 0) || byDue(a, b);
     });
+    var hasSubFilter = !!(state.search.trim() || state.courseFilter);
     if (!tasks.length) {
+      var emptyMsg = hasSubFilter
+        ? "לא נמצאו מטלות התואמות לחיפוש או לקורס שנבחר."
+        : state.filter === "archived"
+          ? "אין מטלות בארכיון."
+          : state.filter === "in_progress"
+            ? "אין כרגע מטלות במהלך ביצוע."
+            : state.filter === "done"
+              ? "המטלות שהשלמת יופיעו כאן."
+              : "הכול פנוי. אפשר להוסיף את המטלה הבאה.";
       list.innerHTML =
         '<li class="empty-state">' + icon("check-circle") +
-        "<p>" + (state.filter === "archived" ? "אין מטלות בארכיון." : state.filter === "done" ? "המטלות שהשלמת יופיעו כאן." : "הכול פנוי. אפשר להוסיף את המטלה הבאה.") + "</p></li>";
+        "<p>" + emptyMsg + "</p>" +
+        (hasSubFilter ? '<button type="button" class="btn btn-ghost btn-sm" id="task-clear-filters">איפוס סינון</button>' : "") +
+        "</li>";
       renderProgress();
       return;
     }
     list.innerHTML = tasks.map(function (t, i) {
-      var doneSub = t.subtasks.filter(function (s) { return s.done; }).length;
+      var status = getTaskStatus(t);
+      var isCompleted = status === "completed";
+      var dueMeta = formatDueMeta(t.due, isCompleted);
+      var subj = displaySubject(t.subject);
       return (
-        (bySubject && (!i || tasks[i - 1].subject !== t.subject)
-          ? '<li class="task-course-heading"><h3>' + escapeHtml(t.subject) + '</h3></li>' : "") +
-        '<li class="task-item' + (t.completed ? " done" : "") + '" data-id="' + escapeHtml(t.id) + '">' +
-          '<button class="task-check" type="button" data-toggle="' + escapeHtml(t.id) + '" role="checkbox" aria-checked="' + t.completed + '" aria-label="Mark “' + escapeHtml(t.title) + '” as ' + (t.completed ? "not done" : "done") + '">' +
-            icon("check") +
-          "</button>" +
-          '<div class="task-body">' +
-            '<button class="task-title-btn" type="button" data-open="' + escapeHtml(t.id) + '">' + escapeHtml(t.title) + "</button>" +
-            '<div class="task-meta">' +
-              subjectChip(t.subject) +
-              '<span class="meta-bit' + (t.due === "Today" ? " due-today" : "") + '">' + icon("calendar") + (t.due === "No deadline" ? "ללא מועד הגשה" : "להגשה: " + escapeHtml(t.due)) + "</span>" +
-              prioBadge(t.priority) +
-              '<span class="meta-bit">' + icon("list-checks") + doneSub + "/" + t.subtasks.length + "</span>" +
+        (bySubject && (!i || displaySubject(tasks[i - 1].subject) !== subj)
+          ? '<li class="task-course-heading"><h2>' + escapeHtml(subj) + '</h2></li>' : "") +
+        '<li class="task-item status-' + status + (isCompleted ? " done" : "") + '" data-id="' + escapeHtml(t.id) + '">' +
+          '<div class="task-item-main">' +
+            bulbButtonHtml(t, false) +
+            '<div class="task-body">' +
+              '<button class="task-title-btn" type="button" data-open="' + escapeHtml(t.id) + '">' + escapeHtml(t.title) + "</button>" +
+              '<div class="task-meta">' +
+                subjectChip(t.subject) +
+                statusPill(status) +
+                '<span class="meta-bit' + dueMeta.cls + '">' + icon("calendar") + dueMeta.html + "</span>" +
+              "</div>" +
             "</div>" +
+            '<button class="icon-btn task-open" type="button" data-open="' + escapeHtml(t.id) + '" aria-label="פתיחת פרטי המטלה: ' + escapeHtml(t.title) + '">' +
+              icon("chevron-right") +
+            "</button>" +
           "</div>" +
-          '<button class="icon-btn task-open" type="button" data-open="' + escapeHtml(t.id) + '" aria-label="Open details for ' + escapeHtml(t.title) + '">' +
-            icon("chevron-right") +
-          "</button>" +
+          renderTaskExercisesInline(t, status) +
         "</li>"
       );
     }).join("");
@@ -215,13 +450,112 @@
     if (!t || t.completed === completed) return false;
     var previous = JSON.parse(JSON.stringify(t));
     t.completed = completed;
+    t.status = completed ? "completed" : "not_started";
     if (t.completed) {
       t.subtasks.forEach(function (s) { s.done = true; });
+    } else {
+      t.subtasks.forEach(function (s) { s.done = false; });
     }
     if (!saveTasks()) { Object.assign(t, previous); return false; }
     if (t.completed) window.StudyBrainTimer.pause(t.id);
     renderTasks();
     renderPlan();
+    return true;
+  }
+
+  function cycleTaskStatus(id) {
+    var t = state.tasks.find(function (x) { return x.id === id; });
+    if (!t) return false;
+    var previous = JSON.parse(JSON.stringify(t));
+    var current = getTaskStatus(t);
+    var next = statusInfo(current).next;
+    t.status = next;
+    if (next === "completed") {
+      t.completed = true;
+      t.subtasks.forEach(function (s) { s.done = true; });
+    } else if (next === "in_progress") {
+      t.completed = false;
+    } else {
+      t.completed = false;
+      t.subtasks.forEach(function (s) { s.done = false; });
+    }
+    if (!saveTasks()) { Object.assign(t, previous); return false; }
+    if (t.completed) window.StudyBrainTimer.pause(t.id);
+    renderTasks();
+    renderPlan();
+    if (state.activeTaskId === id) openTaskModal(id);
+    if (next === "completed") {
+      toast("המטלה הושלמה: " + t.title, "check-circle");
+    }
+    return true;
+  }
+
+  function toggleTaskExercise(taskId, idx, fromModal) {
+    var t = state.tasks.find(function (x) { return x.id === taskId; });
+    if (!t || !Array.isArray(t.subtasks) || !t.subtasks[idx]) return false;
+    var previous = JSON.parse(JSON.stringify(t));
+    t.subtasks[idx].done = !t.subtasks[idx].done;
+    var becameComplete = syncTaskFromSubtasks(t);
+    if (!saveTasks()) { Object.assign(t, previous); return false; }
+    if (t.completed) window.StudyBrainTimer.pause(t.id);
+    renderTasks();
+    renderPlan();
+    if (fromModal) {
+      openTaskModal(taskId, idx);
+    } else {
+      var pill = document.querySelector('[data-exercise-task="' + CSS.escape(taskId) + '"][data-exercise-idx="' + idx + '"]');
+      if (pill) pill.focus();
+    }
+    if (becameComplete) {
+      toast("כל התרגילים סומנו! המטלה הושלמה", "check-circle");
+    }
+    return true;
+  }
+
+  function addTaskExercise(taskId, customLabel, fromModal) {
+    var t = state.tasks.find(function (x) { return x.id === taskId; });
+    if (!t) return false;
+    if (t.subtasks.length >= 100) { toast("ניתן להוסיף עד 100 תרגילים למטלה.", "flag"); return false; }
+    var previous = JSON.parse(JSON.stringify(t));
+    var label = (customLabel && customLabel.trim()) || nextExerciseLabel(t.subtasks);
+    t.subtasks.push({ label: label.slice(0, 500), done: false });
+    syncTaskFromSubtasks(t);
+    if (!saveTasks()) { Object.assign(t, previous); return false; }
+    renderTasks();
+    renderPlan();
+    if (fromModal) openTaskModal(taskId);
+    return true;
+  }
+
+  function setupTaskExercises(taskId, count) {
+    var t = state.tasks.find(function (x) { return x.id === taskId; });
+    if (!t) return false;
+    var n = Math.max(1, Math.min(MAX_EXERCISES, Math.floor(Number(count) || 0)));
+    if (!n) return false;
+    var previous = JSON.parse(JSON.stringify(t));
+    t.subtasks = buildExerciseList(n, []);
+    if (t.completed) {
+      t.subtasks.forEach(function (s) { s.done = true; });
+    }
+    state.setupExercisesTaskId = null;
+    if (!saveTasks()) { Object.assign(t, previous); return false; }
+    renderTasks();
+    renderPlan();
+    if (state.activeTaskId === taskId) openTaskModal(taskId);
+    return true;
+  }
+
+  function removeTaskExercise(taskId, idx) {
+    var t = state.tasks.find(function (x) { return x.id === taskId; });
+    if (!t || !Array.isArray(t.subtasks) || !t.subtasks[idx]) return false;
+    var previous = JSON.parse(JSON.stringify(t));
+    t.subtasks.splice(idx, 1);
+    if (t.subtasks.length > 0) syncTaskFromSubtasks(t);
+    if (!saveTasks()) { Object.assign(t, previous); return false; }
+    if (t.completed) window.StudyBrainTimer.pause(t.id);
+    renderTasks();
+    renderPlan();
+    if (state.activeTaskId === taskId) openTaskModal(taskId);
     return true;
   }
 
@@ -245,18 +579,79 @@
 
   function initChecklist() {
     $("#task-list").addEventListener("click", function (e) {
+      var clearBtn = e.target.closest("#task-clear-filters");
+      if (clearBtn) {
+        state.search = "";
+        state.courseFilter = "";
+        if ($("#task-search")) $("#task-search").value = "";
+        if ($("#task-course-filter")) $("#task-course-filter").value = "";
+        renderTasks();
+        if ($("#task-search")) $("#task-search").focus();
+        return;
+      }
+      var cycleBtn = e.target.closest("[data-cycle-status]");
+      if (cycleBtn) {
+        var taskId = cycleBtn.getAttribute("data-cycle-status");
+        cycleTaskStatus(taskId);
+        var updatedBtn = document.querySelector('#task-list [data-cycle-status="' + CSS.escape(taskId) + '"]');
+        if (updatedBtn) updatedBtn.focus();
+        return;
+      }
+      var exBtn = e.target.closest("[data-exercise-task]");
+      if (exBtn) {
+        toggleTaskExercise(exBtn.getAttribute("data-exercise-task"), Number(exBtn.getAttribute("data-exercise-idx")), false);
+        return;
+      }
+      var addExBtn = e.target.closest("[data-add-exercise]");
+      if (addExBtn) {
+        addTaskExercise(addExBtn.getAttribute("data-add-exercise"), "", false);
+        return;
+      }
+      var setupTrigger = e.target.closest("[data-setup-exercises]");
+      if (setupTrigger) {
+        var setupId = setupTrigger.getAttribute("data-setup-exercises");
+        state.setupExercisesTaskId = setupId;
+        renderTasks();
+        var setupInput = document.querySelector('[data-setup-input="' + CSS.escape(setupId) + '"]');
+        if (setupInput) { setupInput.focus(); setupInput.select(); }
+        return;
+      }
+      var confirmSetup = e.target.closest("[data-confirm-setup]");
+      if (confirmSetup) {
+        var cId = confirmSetup.getAttribute("data-confirm-setup");
+        var cInput = document.querySelector('[data-setup-input="' + CSS.escape(cId) + '"]');
+        setupTaskExercises(cId, cInput ? cInput.value : 5);
+        return;
+      }
+      if (e.target.closest("[data-cancel-setup]")) {
+        state.setupExercisesTaskId = null;
+        renderTasks();
+        return;
+      }
       var toggle = e.target.closest("[data-toggle]");
       if (toggle) {
         var index = $all("#task-list [data-toggle]").indexOf(toggle);
         requestTaskToggle(toggle.getAttribute("data-toggle"), function () {
           var checks = $all("#task-list [data-toggle]");
           var next = checks[Math.min(index, checks.length - 1)] || $("#panel-tasks [data-filter][aria-pressed='true']");
-          next.focus();
+          if (next) next.focus();
         });
         return;
       }
       var open = e.target.closest("[data-open]");
       if (open) openTaskModal(open.getAttribute("data-open"));
+    });
+    $("#task-list").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        var setupInput = e.target.closest("[data-setup-input]");
+        if (setupInput) {
+          e.preventDefault();
+          setupTaskExercises(setupInput.getAttribute("data-setup-input"), setupInput.value);
+        }
+      } else if (e.key === "Escape" && state.setupExercisesTaskId) {
+        state.setupExercisesTaskId = null;
+        renderTasks();
+      }
     });
     $all(".filter-btn[data-filter]").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -267,11 +662,25 @@
         renderTasks();
       });
     });
+    var searchInput = $("#task-search");
+    if (searchInput) {
+      searchInput.addEventListener("input", function () {
+        state.search = searchInput.value;
+        renderTasks();
+      });
+    }
+    var courseFilter = $("#task-course-filter");
+    if (courseFilter) {
+      courseFilter.addEventListener("change", function () {
+        state.courseFilter = courseFilter.value;
+        renderTasks();
+      });
+    }
     $("#add-task-btn").addEventListener("click", openAddTaskModal);
     var sort = $("#task-sort");
-    try { if (localStorage.getItem("studybrain-task-sort") === "subject") sort.value = "subject"; } catch (_) {}
+    try { if (window.StudyBrainStorage.getItem("studybrain-task-sort") === "subject") sort.value = "subject"; } catch (_) {}
     sort.addEventListener("change", function () {
-      try { localStorage.setItem("studybrain-task-sort", sort.value); } catch (_) {}
+      try { window.StudyBrainStorage.setItem("studybrain-task-sort", sort.value); } catch (_) {}
       renderTasks();
     });
     $("#home-deadline-list").addEventListener("click", function (event) {
@@ -303,88 +712,131 @@
     return due;
   }
 
-  function openAddTaskModal(event, task) {
+  function openAddTaskModal(event, task, preset) {
     if (!$("#modal-overlay")) state.lastFocusedEl = document.activeElement;
-    var subjects = Object.keys(MOCK.subjects);
-    var dueOpts = ["Today", "Tomorrow", "This Friday", "Next Monday", "Next week"];
 
     $("#modal-root").innerHTML =
       '<div class="modal-overlay" id="modal-overlay">' +
         '<div class="modal" dir="rtl" role="dialog" aria-modal="true" aria-labelledby="add-modal-title">' +
           '<div class="modal-header">' +
             '<h2 id="add-modal-title">' + (task ? "עריכת מטלה" : "מטלה חדשה") + '</h2>' +
-            '<button class="icon-btn" type="button" id="modal-close" aria-label="Close">' + icon("x") + "</button>" +
+            '<button class="icon-btn" type="button" id="modal-close" aria-label="סגירה">' + icon("x") + "</button>" +
           "</div>" +
-          '<div class="modal-body">' +
-            '<div class="form-group">' +
-              '<label class="form-label" for="at-title">שם המטלה</label>' +
-              '<input class="form-input" type="text" id="at-title" placeholder="למשל: תרגיל 2 באלגברה" autocomplete="off" />' +
-            "</div>" +
-            '<div class="form-row">' +
+          '<form id="task-form" class="modal-form" novalidate>' +
+            '<div class="modal-body">' +
               '<div class="form-group">' +
-                '<label class="form-label" for="at-subject">קורס</label>' +
-                '<input class="form-input" id="at-subject" dir="auto" placeholder="שם הקורס" />' +
+                '<label class="form-label" for="at-title">שם המטלה</label>' +
+                '<input class="form-input" type="text" id="at-title" maxlength="300" required placeholder="למשל: תרגיל 2 באלגברה" autocomplete="off" />' +
+                '<p class="form-error" id="at-error" role="alert"></p>' +
+              "</div>" +
+              '<div class="form-row">' +
+                '<div class="form-group">' +
+                  '<label class="form-label" for="at-subject">קורס</label>' +
+                  '<input class="form-input" id="at-subject" dir="auto" list="course-suggestions" maxlength="200" placeholder="שם הקורס" autocomplete="off" />' +
+                "</div>" +
+                '<div class="form-group">' +
+                  '<label class="form-label" for="at-due">להגשה עד</label>' +
+                  '<input class="form-input" type="date" id="at-due" />' +
+                "</div>" +
               "</div>" +
               '<div class="form-group">' +
-                '<label class="form-label" for="at-priority">עדיפות</label>' +
-                '<select class="form-select" id="at-priority">' +
-                  '<option value="high">גבוהה</option>' +
-                  '<option value="medium" selected>בינונית</option>' +
-                  '<option value="low">נמוכה</option>' +
-                "</select>" +
+                '<label class="form-label" for="at-exercises-count">מספר תרגילים במטלה (לצ׳ק ליסט)</label>' +
+                '<div class="exercise-count-row">' +
+                  '<input class="form-input" type="number" id="at-exercises-count" min="0" max="100" step="1" placeholder="למשל: 5" />' +
+                  '<div class="exercise-quick-picks" role="group" aria-label="בחירה מהירה של כמות תרגילים">' +
+                    '<button type="button" class="exercise-quick-btn" data-ex-preset="3">3</button>' +
+                    '<button type="button" class="exercise-quick-btn" data-ex-preset="4">4</button>' +
+                    '<button type="button" class="exercise-quick-btn" data-ex-preset="5">5</button>' +
+                    '<button type="button" class="exercise-quick-btn" data-ex-preset="6">6</button>' +
+                    '<button type="button" class="exercise-quick-btn" data-ex-preset="8">8</button>' +
+                    '<button type="button" class="exercise-quick-btn" data-ex-preset="10">10</button>' +
+                  "</div>" +
+                "</div>" +
+                '<p class="form-hint">יוצר אוטומטית צ׳ק ליסט של תרגיל 1 עד המספר שבחרת. אפשר לשנות או להוסיף גם אחר כך.</p>' +
               "</div>" +
             "</div>" +
-            '<div class="form-row">' +
-              '<div class="form-group">' +
-                '<label class="form-label" for="at-due">להגשה עד</label>' +
-                '<input class="form-input" type="date" id="at-due" />' +
-              "</div>" +
+            '<div class="modal-footer">' +
+              '<button class="btn btn-ghost" type="button" id="modal-cancel">ביטול</button>' +
+              '<button class="btn btn-primary" type="submit" id="modal-save">' + (task ? "שמירת שינויים" : icon("plus") + " הוספת מטלה") + "</button>" +
             "</div>" +
-          "</div>" +
-          '<div class="modal-footer">' +
-            '<button class="btn btn-ghost" type="button" id="modal-cancel">ביטול</button>' +
-            '<button class="btn btn-primary" type="button" id="modal-save">' + (task ? "שמירת שינויים" : icon("plus") + " הוספת מטלה") + "</button>" +
-          "</div>" +
+          "</form>" +
         "</div>" +
       "</div>";
 
+    document.body.classList.add("modal-open");
+    $("#view-app").inert = true;
     var overlay = $("#modal-overlay");
     overlay.addEventListener("click", function (e) { if (e.target === overlay) closeModal(); });
     $("#modal-close").addEventListener("click", closeModal);
     $("#modal-cancel").addEventListener("click", closeModal);
     document.addEventListener("keydown", onModalKeydown);
 
+    var titleEl = $("#at-title");
+    var errorEl = $("#at-error");
+    var exercisesInput = $("#at-exercises-count");
     if (task) {
-      $("#at-title").value = task.title;
-      $("#at-subject").value = task.subject;
-      $("#at-due").value = task.due;
-      $("#at-priority").value = task.priority;
+      titleEl.value = task.title;
+      $("#at-subject").value = task.subject === "General" ? "" : task.subject;
+      $("#at-due").value = /^\d{4}-\d{2}-\d{2}$/.test(task.due) ? task.due : "";
+      exercisesInput.value = task.subtasks && task.subtasks.length ? String(task.subtasks.length) : "";
+    } else if (preset && preset.subject) {
+      $("#at-subject").value = preset.subject;
     }
 
-    $("#modal-save").addEventListener("click", function () {
-      var titleEl = $("#at-title");
+    $all("[data-ex-preset]", overlay).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        exercisesInput.value = btn.getAttribute("data-ex-preset");
+      });
+    });
+
+    titleEl.addEventListener("input", function () {
+      if (titleEl.value.trim()) {
+        titleEl.classList.remove("invalid");
+        titleEl.removeAttribute("aria-invalid");
+        titleEl.removeAttribute("aria-describedby");
+        errorEl.textContent = "";
+      }
+    });
+
+    $("#task-form").addEventListener("submit", function (e) {
+      e.preventDefault();
       var title = titleEl.value.trim();
       if (!title) {
         titleEl.classList.add("invalid");
+        titleEl.setAttribute("aria-invalid", "true");
+        titleEl.setAttribute("aria-describedby", "at-error");
+        errorEl.textContent = "יש להזין שם למטלה.";
         titleEl.focus();
         return;
       }
       titleEl.classList.remove("invalid");
+      titleEl.removeAttribute("aria-invalid");
+      titleEl.removeAttribute("aria-describedby");
+      errorEl.textContent = "";
       if (!$("#at-due").reportValidity()) return;
+      if (!exercisesInput.reportValidity()) return;
       var due = $("#at-due").value || "No deadline";
+      var rawCount = exercisesInput.value.trim();
+      var nextSubtasks = rawCount === ""
+        ? (task ? task.subtasks.slice() : [])
+        : buildExerciseList(Number(rawCount), task ? task.subtasks : []);
       var newTask = {
         id: task ? task.id : crypto.randomUUID(),
         title: title,
-        subject: $("#at-subject").value.trim() || "General",
+        subject: $("#at-subject").value.trim() || "כללי",
         due: due,
         dueDate: resolveDueDate(due),
-        priority: $("#at-priority").value,
+        priority: (task && task.priority) || "medium",
         estMinutes: task ? task.estMinutes : 30,
         completed: task ? task.completed : false,
+        status: task ? getTaskStatus(task) : "not_started",
         source: (task && task.source) || $("#modal-save").dataset.source || "Added manually",
         description: task ? task.description : "",
-        subtasks: task ? task.subtasks : []
+        subtasks: nextSubtasks
       };
+      if (newTask.subtasks.length > 0) {
+        syncTaskFromSubtasks(newTask);
+      }
       var previous = state.tasks;
       state.tasks = task ? previous.map(function (item) {
         return item.id === task.id ? Object.assign({}, item, newTask) : item;
@@ -396,59 +848,91 @@
       toast((task ? "המטלה עודכנה: " : "נוספה מטלה: ") + title, "list-checks");
     });
 
-    $("#at-title").focus();
+    titleEl.focus();
   }
 
   /* ---------- Task details modal ---------- */
-  function openTaskModal(id) {
+  function openTaskModal(id, focusSubtaskIdx) {
     var t = state.tasks.find(function (x) { return x.id === id; });
     if (!t) return;
+    if (!$("#modal-overlay")) state.lastFocusedEl = document.activeElement;
     state.activeTaskId = id;
-    state.lastFocusedEl = document.activeElement;
 
+    var status = getTaskStatus(t);
+    var isCompleted = status === "completed";
+    var doneSub = t.subtasks.filter(function (s) { return s && s.done; }).length;
     var subtasksHtml = t.subtasks.map(function (s, i) {
       return (
-        '<button class="subtask' + (s.done ? " done" : "") + '" type="button" data-subtask="' + i + '" role="checkbox" aria-checked="' + s.done + '">' +
-          '<span class="task-check" style="' + (s.done ? "background:var(--success);border-color:var(--success);color:#fff" : "") + '">' + icon("check") + "</span>" +
-          "<span>" + escapeHtml(s.label) + "</span>" +
-        "</button>"
+        '<div class="modal-exercise-row">' +
+          '<button class="subtask' + (s.done ? " done" : "") + '" type="button" data-subtask="' + i + '" role="checkbox" aria-checked="' + Boolean(s.done) + '">' +
+            '<span class="task-check">' + icon("check") + "</span>" +
+            "<span>" + escapeHtml(s.label || ("תרגיל " + (i + 1))) + "</span>" +
+          "</button>" +
+          '<button class="icon-btn modal-exercise-remove" type="button" data-remove-subtask="' + i + '" aria-label="הסרת ' + escapeHtml(s.label || ("תרגיל " + (i + 1))) + '">' +
+            icon("x") +
+          "</button>" +
+        "</div>"
       );
     }).join("");
+
+    var dueDisplay = t.due === "No deadline"
+      ? "לא נקבע"
+      : /^\d{4}-\d{2}-\d{2}$/.test(t.due)
+        ? '<bdi dir="ltr">' + t.due.split("-").reverse().join(".") + "</bdi>"
+        : escapeHtml(t.due);
 
     $("#modal-root").innerHTML =
       '<div class="modal-overlay" id="modal-overlay">' +
         '<div class="modal" dir="rtl" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
           '<div class="modal-header">' +
-            '<h2 id="modal-title">' + escapeHtml(t.title) + "</h2>" +
-            '<button class="icon-btn" type="button" id="modal-close" aria-label="Close task details">' + icon("x") + "</button>" +
+            '<div class="modal-title-wrap">' +
+              bulbButtonHtml(t, true) +
+              '<h2 id="modal-title">' + escapeHtml(t.title) + "</h2>" +
+            "</div>" +
+            '<button class="icon-btn" type="button" id="modal-close" aria-label="סגירת פרטי המטלה">' + icon("x") + "</button>" +
           "</div>" +
           '<div class="modal-body">' +
-            '<div class="modal-tags">' + subjectChip(t.subject) + prioBadge(t.priority) + "</div>" +
+            '<div class="modal-tags">' + subjectChip(t.subject) + statusPill(status) + "</div>" +
             '<p class="modal-desc">' + escapeHtml(t.description) + "</p>" +
             '<div class="modal-facts">' +
-              '<div class="fact">להגשה עד<strong>' + (t.due === "No deadline" ? "לא נקבע" : escapeHtml(t.due)) + "</strong></div>" +
-              '<div class="fact">מקור<strong>' + escapeHtml(t.source === "Added manually" ? "הוספה ידנית" : t.source) + "</strong></div>" +
+              '<div class="fact">להגשה עד<strong>' + dueDisplay + "</strong></div>" +
+              '<div class="fact">התקדמות תרגילים<strong>' + (t.subtasks.length ? doneSub + " מתוך " + t.subtasks.length : "ללא תרגילים") + "</strong></div>" +
             "</div>" +
-            (t.subtasks.length ? '<h3 class="subtasks-title">שלבים במטלה</h3>' : '') +
-            subtasksHtml +
+            '<section class="modal-exercises-section" aria-label="צ׳ק ליסט תרגילים">' +
+              '<div class="modal-exercises-head">' +
+                '<h3 class="subtasks-title">' + icon("list-checks") + " צ׳ק ליסט תרגילים</h3>" +
+                '<button type="button" class="btn btn-ghost btn-sm" id="modal-quick-add-exercise">' + icon("plus") + " " + escapeHtml(nextExerciseLabel(t.subtasks)) + "</button>" +
+              "</div>" +
+              (subtasksHtml || '<p class="card-sub modal-exercises-empty">עדיין אין תרגילים בצ׳ק ליסט. הוסף תרגילים כדי לעקוב אחרי ההתקדמות והנורה תשתנה אוטומטית.</p>') +
+              '<div class="modal-exercise-add-bar">' +
+                '<input class="form-input" type="text" id="modal-new-exercise-label" maxlength="120" placeholder="הוספת תרגיל (למשל: תרגיל 4ב)" autocomplete="off" />' +
+                '<button type="button" class="btn btn-primary btn-sm" id="modal-add-exercise-btn">' + icon("plus") + " הוספה</button>" +
+              "</div>" +
+            "</section>" +
             '<section id="task-attachments" class="task-documents" aria-label="קובצי המטלה"></section>' +
             '<section id="task-focus" class="task-focus" aria-label="טיימר למטלה"></section>' +
             '<div class="task-actions" role="group" aria-label="פעולות מטלה">' +
             '<button class="btn btn-ghost" type="button" id="modal-edit">עריכה</button>' +
             '<button class="btn btn-ghost" type="button" id="modal-archive">' + (t.archived ? "שחזור מהארכיון" : "העברה לארכיון") + '</button>' +
             '<button class="btn btn-ghost" type="button" id="modal-delete">מחיקה</button>' +
-            '<button class="btn btn-ghost" type="button" id="modal-delete-confirm" hidden>אישור מחיקה</button>' +
-            '<button class="btn ' + (t.completed ? "btn-ghost" : "btn-primary") + '" type="button" id="modal-complete">' +
-              icon("check") + (t.completed ? " החזרה לביצוע" : " סימון כהושלם") +
+            '<button class="btn btn-ghost btn-danger-confirm" type="button" id="modal-delete-confirm" hidden>אישור מחיקה</button>' +
+            '<button class="btn ' + (isCompleted ? "btn-ghost" : "btn-primary") + '" type="button" id="modal-complete">' +
+              icon("check") + (isCompleted ? " החזרה לביצוע" : " סימון כהושלם") +
             "</button>" +
           "</div>" +
           "</div>" +
         "</div>" +
       "</div>";
 
+    document.body.classList.add("modal-open");
+    $("#view-app").inert = true;
     var overlay = $("#modal-overlay");
     overlay.addEventListener("click", function (e) { if (e.target === overlay) closeModal(); });
     $("#modal-close").addEventListener("click", closeModal);
+    var modalBulb = overlay.querySelector("[data-cycle-status]");
+    if (modalBulb) {
+      modalBulb.addEventListener("click", function () { cycleTaskStatus(id); });
+    }
     $("#modal-complete").addEventListener("click", function () {
       requestTaskToggle(id, closeModal);
     });
@@ -458,9 +942,9 @@
       t.archived = !previous;
       if (!saveTasks()) { t.archived = previous; return; }
       if (t.archived) window.StudyBrainTimer.pause(id);
-      closeModal();
       renderTasks();
       renderPlan();
+      closeModal();
     });
     $("#modal-delete").addEventListener("click", function () {
       $("#modal-delete").hidden = true;
@@ -472,9 +956,9 @@
       state.tasks = previous.filter(function (item) { return item.id !== id; });
       if (!saveTasks()) { state.tasks = previous; return; }
       window.StudyBrainTimer.pause(id);
-      closeModal();
       renderTasks();
       renderPlan();
+      closeModal();
       toast("המטלה נמחקה", "check-circle");
     });
     mountTaskAttachments($("#task-attachments"), id);
@@ -491,15 +975,36 @@
     }
     $all("[data-subtask]", overlay).forEach(function (btn) {
       btn.addEventListener("click", function () {
-        var idx = Number(btn.getAttribute("data-subtask"));
-        t.subtasks[idx].done = !t.subtasks[idx].done;
-        if (!saveTasks()) { t.subtasks[idx].done = !t.subtasks[idx].done; return; }
-        openTaskModal(id); // re-render modal in place
-        renderTasks();
+        toggleTaskExercise(id, Number(btn.getAttribute("data-subtask")), true);
       });
     });
+    $all("[data-remove-subtask]", overlay).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        removeTaskExercise(id, Number(btn.getAttribute("data-remove-subtask")));
+      });
+    });
+    var quickAddEx = $("#modal-quick-add-exercise");
+    if (quickAddEx) {
+      quickAddEx.addEventListener("click", function () {
+        addTaskExercise(id, "", true);
+      });
+    }
+    var newExInput = $("#modal-new-exercise-label");
+    var addExBtn = $("#modal-add-exercise-btn");
+    function submitModalExercise() {
+      addTaskExercise(id, newExInput ? newExInput.value : "", true);
+    }
+    if (addExBtn) addExBtn.addEventListener("click", submitModalExercise);
+    if (newExInput) {
+      newExInput.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); submitModalExercise(); }
+      });
+    }
     document.addEventListener("keydown", onModalKeydown);
-    $("#modal-close").focus();
+    var focusTarget = typeof focusSubtaskIdx === "number"
+      ? overlay.querySelector('[data-subtask="' + focusSubtaskIdx + '"]')
+      : null;
+    (focusTarget || $("#modal-close")).focus();
   }
 
   function mountTaskAttachments(area, id) {
@@ -570,23 +1075,48 @@
 
   function onModalKeydown(e) {
     if ($("#task-completion-dialog").open) return;
-    if (e.key === "Escape") closeModal();
+    if (e.key === "Escape") { e.preventDefault(); closeModal(); return; }
     if (e.key === "Tab") {
-      // simple focus trap
-      var focusables = $all(".modal button:not(:disabled):not([hidden]), .modal input:not(:disabled), .modal select:not(:disabled), .modal textarea:not(:disabled)", $("#modal-root"));
+      var modal = $("#modal-root .modal");
+      if (!modal) return;
+      var selector = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
+      var focusables = $all(selector, modal).filter(function (el) {
+        return !el.hidden && !el.closest("[hidden]") && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0);
+      });
       if (!focusables.length) return;
       var first = focusables[0];
       var last = focusables[focusables.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      if (!modal.contains(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     }
   }
 
   function closeModal() {
     $("#modal-root").innerHTML = "";
+    document.body.classList.remove("modal-open");
+    $("#view-app").inert = false;
     document.removeEventListener("keydown", onModalKeydown);
     state.activeTaskId = null;
-    if (state.lastFocusedEl && document.contains(state.lastFocusedEl)) state.lastFocusedEl.focus();
+    var target = state.lastFocusedEl;
+    state.lastFocusedEl = null;
+    if (target && document.contains(target) && !target.closest("[hidden]")) {
+      target.focus();
+      return;
+    }
+    var fallback = $("#panel-tasks:not([hidden]) #task-list .task-title-btn")
+      || $("#panel-tasks:not([hidden]) [data-filter][aria-pressed='true']")
+      || $("#panel-course:not([hidden]) #course-add-task")
+      || $("#panel-home:not([hidden]) #quick-add-task")
+      || $("#panel-calendar:not([hidden]) #calendar-today");
+    if (fallback) fallback.focus();
   }
 
   /* ---------- Upload / scan ---------- */
@@ -693,10 +1223,15 @@
     });
     var area = $("#plan-area");
     if (!active && !standalone) {
-      area.textContent = "אפשר לבחור משך סשן ולהתחיל מתוך מטלה או מעמוד הפומודורו.";
+      area.innerHTML =
+        '<div class="plan-idle">' +
+          '<p class="card-sub">אפשר לבחור משך סשן ולהתחיל מיקוד מתוך כל מטלה או מעמוד הפומודורו.</p>' +
+          '<button type="button" class="btn btn-ghost" id="plan-open-pomodoro">' + icon("timer") + " פתיחת פומודורו</button>" +
+        "</div>";
+      $("#plan-open-pomodoro").onclick = timer.openStandalone;
       return;
     }
-    area.innerHTML = '<div class="plan-summary"><strong>' + (standalone ? "פרומודורו" : escapeHtml(active.title)) +
+    area.innerHTML = '<div class="plan-summary"><strong>' + (standalone ? "פומודורו" : escapeHtml(active.title)) +
       '</strong><p id="active-focus-time" dir="ltr"></p>' +
       '<button type="button" class="btn btn-ghost" id="plan-start">' +
       (standalone ? "פתיחת הטיימר" : "פתיחת המטלה") + '</button></div>';
@@ -801,13 +1336,14 @@
     },
     replaceFromCloud: function (tasks) {
       var previous = state.tasks;
-      state.tasks = tasks;
+      state.tasks = normalizeTaskList(tasks);
       if (!saveTasks()) { state.tasks = previous; throw Error("לא ניתן לשמור את המטלות במכשיר."); }
       renderTasks();
       renderPlan();
     },
     list: function () { return state.tasks.filter(function (t) { return !t.archived; }).map(function (t) { return {id:t.id, title:t.title, subject:t.subject, due:t.due, completed:t.completed}; }); },
-    open: openTaskModal
+    open: openTaskModal,
+    openNew: function (preset) { openAddTaskModal(null, null, preset); }
   };
   /* ---------- Boot ---------- */
   document.addEventListener("DOMContentLoaded", function () {
@@ -836,9 +1372,10 @@
       try {
         if(file.size>2*1024*1024) throw Error("הגיבוי גדול מדי (עד 2MB).");
         if (damagedStorage) throw Error("הנתונים הקיימים פגומים; יש לשחזרם לפני ייבוא.");
-        var incoming=window.StudyBrainBackup.parse(JSON.parse(await file.text()));
+        var incoming=normalizeTaskList(window.StudyBrainBackup.parse(JSON.parse(await file.text())));
         var merged=window.StudyBrainBackup.merge(state.tasks,incoming);
-        localStorage.setItem(TASKS_KEY,JSON.stringify({tasks:merged.tasks,detectedAdded:state.detectedAdded}));
+        merged.tasks=normalizeTaskList(merged.tasks);
+        window.StudyBrainStorage.setItem(TASKS_KEY,JSON.stringify({tasks:merged.tasks,detectedAdded:state.detectedAdded}));
         state.tasks=merged.tasks;renderTasks();renderPlan();
         status.textContent="נוספו "+merged.added+" מטלות. מטלות קיימות נשמרו ללא שינוי.";
       } catch(e) { status.textContent="הייבוא נכשל. "+e.message; }

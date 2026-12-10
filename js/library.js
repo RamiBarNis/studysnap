@@ -1,4 +1,4 @@
-/* Local course files. Blobs stay in IndexedDB; no credentials or remote uploads. */
+/* Offline file cache, shared with automatic account sync. */
 (function () {
   "use strict";
   var status = document.getElementById("library-status");
@@ -9,9 +9,12 @@
   var courseStatus = document.getElementById("course-status");
   var courseDialog = document.getElementById("panel-course");
   var courseDialogTitle = document.getElementById("course-dialog-title");
+  var coursePageSummary = document.getElementById("course-page-summary");
   var courseDialogFiles = document.getElementById("course-dialog-files");
   var courseDialogStatus = document.getElementById("course-dialog-status");
   var courseDialogUpload = document.getElementById("course-dialog-upload");
+  var courseAddTask = document.getElementById("course-add-task");
+  var courseSuggestions = document.getElementById("course-suggestions");
   var filePreview = document.getElementById("course-file-preview");
   var previewTitle = document.getElementById("course-preview-title");
   var previewContent = document.getElementById("course-preview-content");
@@ -24,6 +27,8 @@
   var uncategorized = "ללא קורס";
   var libraryFiles = [];
   var renderVersion = 0;
+  var activeCourse = "";
+  var previewReturnEl = null;
   var photoTypes = {
     jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
     heic: "image/heic", heif: "image/heif", avif: "image/avif"
@@ -32,7 +37,7 @@
   function report(message) { status.textContent = message; }
   function openDatabase() {
     return new Promise(function (resolve, reject) {
-      var request = indexedDB.open("studysnap-library", 1);
+      var request = indexedDB.open(window.StudyBrainStorage.database, 1);
       var timedOut = false;
       var timeout = setTimeout(function () {
         timedOut = true;
@@ -70,7 +75,7 @@
         }
         return await new Promise(function (resolve, reject) {
           var request = action(tx.objectStore("files"));
-          tx.oncomplete = function () { resolve(request.result); };
+          tx.oncomplete = function () { if(mode === "readwrite") window.dispatchEvent(new Event("studybrain-local-change")); resolve(request.result); };
           tx.onabort = function () { reject(tx.error || new Error("שמירת הקובץ נקטעה. נסה שוב.")); };
         });
       } finally {
@@ -78,6 +83,29 @@
       }
     }
   }
+  window.StudyBrainFiles = {
+    list: function(){return transaction("readonly", function(store){return store.getAll();});},
+    put: function(file){return transaction("readwrite", function(store){return store.put(file);});},
+    remove: function(id){return transaction("readwrite", function(store){return store.delete(id);});},
+    render: function(){return render();},
+    applyCloud: async function(expected, writes, deletes) {
+      var db=await openDatabase();
+      try {
+        await new Promise(function(resolve,reject){
+          var tx=db.transaction('files','readwrite'), store=tx.objectStore('files');
+          var request=store.getAll();
+          function signature(files){return JSON.stringify(files.map(function(f){return [f.id,f.created,f.blob.size,f.blob.type];}).sort(function(a,b){return a[0].localeCompare(b[0]);}));}
+          request.onsuccess=function(){
+            if(signature(request.result)!==signature(expected)){tx.abort();return;}
+            deletes.forEach(function(id){store.delete(id);});
+            writes.forEach(function(file){store.put(file);});
+          };
+          tx.oncomplete=function(){resolve();};
+          tx.onabort=function(){reject(tx.error || Error('הקבצים השתנו בזמן הסנכרון. ניסיון נוסף יתבצע אוטומטית.'));};
+        });
+      } finally {db.close();}
+    }
+  };
   window.StudyBrainAttachments = {
     async add(taskId, file) {
       if (!/\.pdf$/i.test(file.name) || file.size > 25 * 1024 * 1024 ||
@@ -125,6 +153,7 @@
       downloadFile(file);
       return;
     }
+    previewReturnEl = document.activeElement;
     var pdf = previewType === "application/pdf";
     var url = URL.createObjectURL(file.blob.slice(0, file.blob.size, previewType));
     previewTitle.textContent = file.name;
@@ -149,7 +178,7 @@
     filePreview.showModal();
   }
   function savedCourses() {
-    var names = JSON.parse(localStorage.getItem(coursesKey) || "[]");
+    var names = JSON.parse(window.StudyBrainStorage.getItem(coursesKey) || "[]");
     if (!Array.isArray(names) || names.some(function (name) { return typeof name !== "string"; })) {
       throw Error("Invalid saved courses");
     }
@@ -174,11 +203,18 @@
       if (previewType) open.append(node("bdi", "course-file-type", extension.toUpperCase()));
       var remove = button("מחיקה", async function () {
         if (!confirm("למחוק את הקובץ ״" + file.name + "״?")) return;
+        var listEl = row.parentElement;
+        var rowIndex = listEl ? Array.from(listEl.children).indexOf(row) : 0;
         remove.disabled = true;
         try {
           await transaction("readwrite", function (store) { return store.delete(file.id); });
           await render();
           courseDialogStatus.textContent = "הקובץ נמחק.";
+          if (listEl) {
+            var remaining = listEl.querySelectorAll(".course-file-open");
+            var nextFocus = remaining[Math.min(rowIndex, remaining.length - 1)] || courseDialogUpload;
+            if (nextFocus) nextFocus.focus();
+          }
         } catch (_) { courseDialogStatus.textContent = "לא ניתן למחוק את הקובץ. נסה שוב."; remove.disabled = false; }
       });
       remove.setAttribute("aria-label", "מחיקת " + file.name);
@@ -197,8 +233,9 @@
       if (name && !courses.has(name)) courses.set(name, []);
     }
     try { savedCourses().forEach(add); } catch (_) { /* Inferred courses remain available. */ }
-    window.StudyBrainTasks.list().forEach(function (task) {
-      if (task.subject !== "General") add(task.subject);
+    var allTasks = window.StudyBrainTasks.list();
+    allTasks.forEach(function (task) {
+      if (task.subject !== "General" && task.subject !== "כללי") add(task.subject);
     });
     if (window.StudyBrainWorkspace) window.StudyBrainWorkspace.examCourses().forEach(add);
     libraryFiles.forEach(function (file) {
@@ -207,15 +244,26 @@
       courses.get(course).push(file);
     });
 
+    var sortedCourses = Array.from(courses.keys()).sort(function (a, b) { return a.localeCompare(b, "he"); });
+    if (courseSuggestions) {
+      courseSuggestions.replaceChildren(...sortedCourses.filter(function (c) { return c !== uncategorized; }).map(function (c) {
+        var opt = document.createElement("option");
+        opt.value = c;
+        return opt;
+      }));
+    }
+
     var focused = document.activeElement;
-    var action = focused.dataset.courseAction;
-    var focusedCourse = focused.closest(".course-card");
-    var cards = Array.from(courses.keys()).sort(function (a, b) { return a.localeCompare(b, "he"); }).map(function (course) {
+    var action = focused && focused.dataset ? focused.dataset.courseAction : "";
+    var focusedCourse = focused && focused.closest ? focused.closest(".course-card") : null;
+    var cards = sortedCourses.map(function (course) {
       var files = courses.get(course);
+      var openCount = allTasks.filter(function (task) { return task.subject.trim() === course && !task.completed; }).length;
       var card = node("article", "course-card");
       card.dataset.course = course;
       var title = node("h3", "course-card-heading");
       var open = button("", function () {
+        activeCourse = course;
         courseDialogTitle.textContent = course;
         courseDialogStatus.textContent = "";
         renderCoursePage();
@@ -223,7 +271,9 @@
         courseDialogTitle.focus();
       }, "course-card-open");
       open.dataset.courseAction = "open";
-      open.append(node("bdi", "course-name", course), node("span", "course-count", files.length + " קבצים"));
+      var metaParts = [files.length === 1 ? "קובץ אחד" : files.length + " קבצים"];
+      if (openCount > 0) metaParts.push(openCount === 1 ? "מטלה פתוחה" : openCount + " מטלות");
+      open.append(node("bdi", "course-name", course), node("span", "course-count", metaParts.join(" · ")));
       title.append(open);
       card.append(title);
       return card;
@@ -240,11 +290,21 @@
     var course = courseDialogTitle.textContent;
     var files = libraryFiles.filter(function(file){return ((file.course || "").trim() || uncategorized) === course;});
     function isPhoto(file) {return Object.hasOwn(photoTypes, fileExtension(file.name));}
-    courseDialogFiles.replaceChildren(...courseFileRows(files.filter(function(file){return !isPhoto(file);})));
-    document.getElementById("course-images").replaceChildren(...courseFileRows(files.filter(isPhoto)));
+    var docs = files.filter(function(file){return !isPhoto(file);});
+    var photos = files.filter(isPhoto);
+    courseDialogFiles.replaceChildren(...courseFileRows(docs));
+    document.getElementById("course-images").replaceChildren(...courseFileRows(photos));
     var deadlines = document.getElementById("course-deadlines");
     var tasks = window.StudyBrainTasks.list().filter(function(task){return task.subject.trim() === course && !task.completed;})
       .sort(function(a,b){return a.due.localeCompare(b.due);});
+    if (coursePageSummary) {
+      var parts = [
+        tasks.length === 1 ? "הגשה פתוחה אחת" : tasks.length + " הגשות פתוחות",
+        docs.length === 1 ? "קובץ לימוד אחד" : docs.length + " חומרי לימוד",
+        photos.length === 1 ? "תמונה אחת" : photos.length + " תמונות"
+      ];
+      coursePageSummary.textContent = parts.join(" · ");
+    }
     deadlines.replaceChildren(...tasks.map(function(task){
       var row=node("li", "course-file");
       row.append(button(task.title + " · " + (/^\d{4}-\d{2}-\d{2}$/.test(task.due) ? new Date(task.due+'T12:00:00').toLocaleDateString('he-IL') : "ללא תאריך"), function(){window.StudyBrainTasks.open(task.id);}, "deadline-card"));
@@ -270,9 +330,13 @@
         window.dispatchEvent(new CustomEvent("studysnap-file-task", {detail: {name: file.name, course: file.course}}));
       }));
       actions.append(button("הסרה", async function () {
-        if (!window.confirm("להסיר את הקובץ מהספרייה המקומית? " + file.name)) return;
+        if (!window.confirm("להסיר את הקובץ מהספרייה? בחשבון מחובר ההסרה תסתנכרן לכל המכשירים. " + file.name)) return;
+        var rowIndex = Array.from(list.children).indexOf(row);
         try {
           await transaction("readwrite", function (store) { return store.delete(file.id); }); await render();
+          var rows = list.querySelectorAll(".library-item button");
+          var nextFocus = rows[Math.min(rowIndex * 3, rows.length - 1)] || document.getElementById("library-course");
+          if (nextFocus) nextFocus.focus();
         } catch (error) { report("לא ניתן להסיר את הקובץ. נסה שוב."); }
       }));
       row.append(actions);
@@ -327,23 +391,53 @@
   courseDialogUpload.addEventListener("click", function () {
     selectCourseFiles(courseDialogTitle.textContent);
   });
+  if (courseAddTask) {
+    courseAddTask.addEventListener("click", function () {
+      var currentCourse = activeCourse || courseDialogTitle.textContent;
+      if (window.StudyBrainTasks && window.StudyBrainTasks.openNew) {
+        window.StudyBrainTasks.openNew({ subject: currentCourse === uncategorized ? "" : currentCourse });
+      }
+    });
+  }
   filePreview.addEventListener("close", function () {
     var url = previewDownload.href;
     previewContent.replaceChildren();
     previewOpen.removeAttribute("href");
     previewDownload.removeAttribute("href");
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    if (previewReturnEl && document.contains(previewReturnEl) && !previewReturnEl.closest("[hidden]")) {
+      previewReturnEl.focus();
+    }
+    previewReturnEl = null;
   });
-  courseDialog.addEventListener("close", function () {
-    var card = Array.from(courseGrid.children).find(function (card) {
-      return card.dataset.course === courseDialogTitle.textContent;
+  window.addEventListener("studybrain-return-course", function () {
+    var targetCourse = activeCourse || courseDialogTitle.textContent;
+    var card = Array.from(courseGrid.children).find(function (item) {
+      return item.dataset && item.dataset.course === targetCourse;
     });
-    if (card) card.querySelector(".course-card-open").focus({preventScroll: true});
+    if (!card) {
+      var tabHome = document.getElementById("tab-home");
+      if (tabHome) tabHome.focus();
+      return;
+    }
+    var btn = card.querySelector(".course-card-open");
+    if (btn) btn.focus({ preventScroll: true });
+    var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    card.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
+    card.classList.remove("course-card-highlight");
+    void card.offsetWidth;
+    card.classList.add("course-card-highlight");
+    setTimeout(function () { card.classList.remove("course-card-highlight"); }, 1200);
   });
   document.getElementById("add-course").addEventListener("click", function () {
     courseName.value = "";
     courseError.textContent = "";
     addCourseDialog.showModal();
+    courseName.focus();
+  });
+  addCourseDialog.addEventListener("close", function () {
+    var trigger = document.getElementById("add-course");
+    if (trigger && !trigger.closest("[hidden]")) trigger.focus({ preventScroll: true });
   });
   document.getElementById("add-course-cancel").addEventListener("click", function () {
     addCourseDialog.close();
@@ -357,7 +451,7 @@
     }
     try {
       var names = savedCourses();
-      if (!names.includes(course)) localStorage.setItem(coursesKey, JSON.stringify(names.concat(course)));
+      if (!names.includes(course)) window.StudyBrainStorage.setItem(coursesKey, JSON.stringify(names.concat(course)));
     } catch (_) {
       courseError.textContent = "לא ניתן לשמור את הקורס בדפדפן.";
       return;
