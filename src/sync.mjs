@@ -174,6 +174,7 @@ async function apply(merged, previous, downloaded, account) {
     if(!same(merged.exams,previous.data.exams)) window.StudyBrainWorkspace.replaceFromCloud(merged.exams);
     if(!same(merged.courses,previous.data.courses)) storage.setItem('studybrain-courses',JSON.stringify(merged.courses));
     if(filesChanged || !same(merged.courses,previous.data.courses)) await window.StudyBrainFiles.render();
+    if(filesChanged) window.dispatchEvent(new Event('studybrain-files-synced'));
     return timerMutated;
   } finally {
     applying = false;

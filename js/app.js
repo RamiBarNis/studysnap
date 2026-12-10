@@ -9,7 +9,7 @@
 
   var state = {
     tasks: [],
-    filter: "all",
+    filter: "active",
     search: "",
     courseFilter: "",
     resourceFilter: "All",
@@ -227,6 +227,14 @@
     return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jerusalem" }).format(new Date());
   }
 
+  function isCurrentDue(task) {
+    if (!task || !task.due || task.due === "No deadline") return true;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(task.due)) {
+      return task.due >= todayIso();
+    }
+    return true;
+  }
+
   function formatDueMeta(due, completed) {
     if (!due || due === "No deadline") return { html: "ללא מועד הגשה", cls: "" };
     if (/^\d{4}-\d{2}-\d{2}$/.test(due)) {
@@ -247,8 +255,9 @@
       if (state.filter === "archived") return !!t.archived;
       if (t.archived) return false;
       var st = getTaskStatus(t);
-      if (state.filter === "todo") return st !== "completed";
-      if (state.filter === "in_progress") return st === "in_progress";
+      if (state.filter === "active") return isCurrentDue(t);
+      if (state.filter === "todo") return isCurrentDue(t) && st !== "completed";
+      if (state.filter === "in_progress") return isCurrentDue(t) && st === "in_progress";
       if (state.filter === "done") return st === "completed";
       return true;
     });
@@ -311,9 +320,9 @@
   }
 
   function renderProgress() {
-    var activeTasks = state.tasks.filter(function (t) { return !t.archived; });
-    var openTasks = activeTasks.filter(function (t) { return getTaskStatus(t) !== "completed"; });
-    var doneTasksCount = activeTasks.length - openTasks.length;
+    var relevantTasks = state.tasks.filter(function (t) { return !t.archived && isCurrentDue(t); });
+    var openTasks = relevantTasks.filter(function (t) { return getTaskStatus(t) !== "completed"; });
+    var doneTasksCount = relevantTasks.length - openTasks.length;
     renderUpcoming(openTasks);
     var left = openTasks.length;
     var pct = Math.max(0, 100 - left * 10);
@@ -406,7 +415,9 @@
             ? "אין כרגע מטלות במהלך ביצוע."
             : state.filter === "done"
               ? "המטלות שהשלמת יופיעו כאן."
-              : "הכול פנוי. אפשר להוסיף את המטלה הבאה.";
+              : state.filter === "active"
+                ? "אין כרגע מטלות רלוונטיות שתאריך ההגשה שלהן טרם עבר."
+                : "הכול פנוי. אפשר להוסיף את המטלה הבאה.";
       list.innerHTML =
         '<li class="empty-state">' + icon("check-circle") +
         "<p>" + emptyMsg + "</p>" +
@@ -677,6 +688,12 @@
       });
     }
     $("#add-task-btn").addEventListener("click", openAddTaskModal);
+    var scanPdfsBtn = $("#scan-pdfs-btn");
+    if (scanPdfsBtn) {
+      scanPdfsBtn.addEventListener("click", function () {
+        autoScanTasksWithPdfs(true);
+      });
+    }
     var sort = $("#task-sort");
     try { if (window.StudyBrainStorage.getItem("studybrain-task-sort") === "subject") sort.value = "subject"; } catch (_) {}
     sort.addEventListener("change", function () {
@@ -1007,6 +1024,172 @@
     (focusTarget || $("#modal-close")).focus();
   }
 
+  /* ---------- Automatic PDF exercise scanner ---------- */
+  var pdfScannerPromise = null;
+  var pdfScanInFlight = false;
+  var pdfAutoScanTried = new Set();
+  var pdfAutoScanTimer = null;
+
+  function ensurePdfScanner() {
+    if (window.StudyBrainPdfScanner) return Promise.resolve(window.StudyBrainPdfScanner);
+    if (!pdfScannerPromise) {
+      var scannerUrl = new URL("js/pdf-scanner.js?v=forest-2", document.baseURI).href;
+      pdfScannerPromise = import(scannerUrl).then(function (mod) {
+        return window.StudyBrainPdfScanner || (mod && mod.default) || mod;
+      }).catch(function (err) {
+        pdfScannerPromise = null;
+        throw err;
+      });
+    }
+    return pdfScannerPromise;
+  }
+
+  function applyExercisesToTask(task, exercises) {
+    if (!task || !Array.isArray(exercises) || !exercises.length) return false;
+    var wasCompleted = !!task.completed;
+    task.subtasks = exercises.slice(0, MAX_EXERCISES).map(function (label) {
+      return { label: String(label).slice(0, 500), done: wasCompleted };
+    });
+    syncTaskFromSubtasks(task);
+    return true;
+  }
+
+  async function scanSingleTaskPdf(taskId, specificBlob, statusEl) {
+    var t = state.tasks.find(function (x) { return x.id === taskId; });
+    if (!t) return 0;
+    if (statusEl) statusEl.textContent = "סורק את ה־PDF לאיתור תרגילים…";
+    try {
+      var scanner = await ensurePdfScanner();
+      var exercises = [];
+      if (specificBlob) {
+        exercises = await scanner.scanBlob(specificBlob, t.description || "");
+      } else if (window.StudyBrainAttachments) {
+        var res = await scanner.scanTask(t, window.StudyBrainAttachments);
+        exercises = res.exercises || [];
+      }
+      if (!exercises.length) {
+        if (statusEl) statusEl.textContent = "לא זוהו מספרי תרגילים אוטומטית ב־PDF זה. ניתן להוסיף ידנית למעלה.";
+        return 0;
+      }
+      var previous = JSON.parse(JSON.stringify(t));
+      applyExercisesToTask(t, exercises);
+      if (!saveTasks()) { Object.assign(t, previous); return 0; }
+      renderTasks();
+      renderPlan();
+      if (state.activeTaskId === taskId) openTaskModal(taskId);
+      toast("נמצאו " + exercises.length + " תרגילים ב־PDF ונוספו לצ׳ק ליסט", "sparkles");
+      return exercises.length;
+    } catch (_) {
+      if (statusEl) statusEl.textContent = "לא ניתן לסרוק את ה־PDF כרגע.";
+      return 0;
+    }
+  }
+
+  async function autoScanTasksWithPdfs(manualTrigger) {
+    if (pdfScanInFlight || damagedStorage || !window.StudyBrainAttachments) return;
+    var candidates = state.tasks.filter(function (t) {
+      return !t.archived && (!Array.isArray(t.subtasks) || t.subtasks.length === 0);
+    });
+    if (!candidates.length) {
+      if (manualTrigger) toast("לכל המטלות כבר יש צ׳ק ליסט תרגילים.", "check-circle");
+      return;
+    }
+    // Scan current/relevant assignments first
+    candidates.sort(function (a, b) {
+      return Number(isCurrentDue(b)) - Number(isCurrentDue(a)) || byDue(a, b);
+    });
+
+    var scanBtn = $("#scan-pdfs-btn");
+    pdfScanInFlight = true;
+    if (manualTrigger && scanBtn) {
+      scanBtn.disabled = true;
+      scanBtn.classList.add("is-scanning");
+      scanBtn.innerHTML = icon("sparkles") + " סורק PDF…";
+    }
+
+    var updatedCount = 0;
+    var totalFoundExercises = 0;
+    try {
+      // Check which candidates actually have PDFs (or description hints) before loading pdf.js
+      var workItems = [];
+      for (var i = 0; i < candidates.length; i++) {
+        var task = candidates[i];
+        var files = [];
+        try { files = await window.StudyBrainAttachments.list(task.id); } catch (_) { files = []; }
+        var pdfFiles = (Array.isArray(files) ? files : []).filter(function (f) {
+          if (!f || !f.blob) return false;
+          var name = String(f.name || "").toLowerCase();
+          var type = String(f.blob.type || "").toLowerCase();
+          return type === "application/pdf" || name.endsWith(".pdf");
+        });
+        var sig = task.id + ":" + pdfFiles.map(function (f) { return f.id; }).join(",");
+        if (!manualTrigger && pdfAutoScanTried.has(sig)) continue;
+        if (!pdfFiles.length && !(task.description && /(שאלות|תרגילים)\s*\d/.test(task.description))) continue;
+        workItems.push({ task: task, pdfFiles: pdfFiles, sig: sig });
+      }
+
+      if (!workItems.length) {
+        if (manualTrigger) toast("לא נמצאו מטלות עם PDF שממתינות לסריקה.", "check-circle");
+        return;
+      }
+
+      var scanner = await ensurePdfScanner();
+      for (var w = 0; w < workItems.length; w++) {
+        var item = workItems[w];
+        pdfAutoScanTried.add(item.sig);
+        // Re-check task still exists and still has no checklist
+        var liveTask = state.tasks.find(function (x) { return x.id === item.task.id; });
+        if (!liveTask || (Array.isArray(liveTask.subtasks) && liveTask.subtasks.length > 0)) continue;
+        if (manualTrigger && scanBtn) {
+          scanBtn.innerHTML = icon("sparkles") + " סורק (" + (w + 1) + "/" + workItems.length + ")…";
+        }
+        var exercises = [];
+        for (var fIdx = 0; fIdx < item.pdfFiles.length; fIdx++) {
+          try {
+            exercises = await scanner.scanBlob(item.pdfFiles[fIdx].blob, liveTask.description || "");
+            if (exercises.length > 0) break;
+          } catch (_) { /* skip unreadable pdf */ }
+        }
+        if (!exercises.length && liveTask.description) {
+          exercises = scanner.extractExercisesFromText(liveTask.description);
+        }
+        if (exercises.length > 0) {
+          applyExercisesToTask(liveTask, exercises);
+          updatedCount++;
+          totalFoundExercises += exercises.length;
+        }
+      }
+
+      if (updatedCount > 0) {
+        if (saveTasks()) {
+          renderTasks();
+          renderPlan();
+          if (state.activeTaskId) openTaskModal(state.activeTaskId);
+          toast("נסרקו קובצי PDF ונוספו " + totalFoundExercises + " תרגילים ל־" + updatedCount + (updatedCount === 1 ? " מטלה" : " מטלות"), "sparkles");
+        }
+      } else if (manualTrigger) {
+        toast("הסריקה הסתיימה — לא זוהו תרגילים ממוספרים נוספים בקבצים.", "check-circle");
+      }
+    } catch (_) {
+      if (manualTrigger) toast("שגיאה בסריקת קובצי ה־PDF.", "flag");
+    } finally {
+      pdfScanInFlight = false;
+      if (scanBtn) {
+        scanBtn.disabled = false;
+        scanBtn.classList.remove("is-scanning");
+        scanBtn.innerHTML = icon("sparkles") + " סריקת PDF";
+      }
+    }
+  }
+
+  function scheduleAutoPdfScan(delayMs) {
+    if (pdfAutoScanTimer) clearTimeout(pdfAutoScanTimer);
+    pdfAutoScanTimer = setTimeout(function () {
+      pdfAutoScanTimer = null;
+      autoScanTasksWithPdfs(false);
+    }, typeof delayMs === "number" ? delayMs : 600);
+  }
+
   function mountTaskAttachments(area, id) {
     area.innerHTML = '<div class="task-documents-head"><h3>' + icon("file-text") + ' קובצי המטלה</h3>' +
       '<label class="btn btn-ghost btn-sm task-pdf-picker">' + icon("upload") + ' צירוף PDF' +
@@ -1042,6 +1225,19 @@
           link.remove();
           setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
         };
+        var scanBtn = document.createElement("button");
+        scanBtn.type = "button";
+        scanBtn.className = "btn btn-ghost btn-sm task-pdf-scan";
+        scanBtn.innerHTML = icon("sparkles") + " סריקת תרגילים";
+        scanBtn.setAttribute("aria-label", "סריקת תרגילים מתוך " + file.name);
+        scanBtn.onclick = async function () {
+          scanBtn.disabled = true;
+          try {
+            await scanSingleTaskPdf(id, file.blob, status);
+          } finally {
+            scanBtn.disabled = false;
+          }
+        };
         var remove = document.createElement("button");
         remove.type = "button";
         remove.className = "btn btn-ghost btn-sm";
@@ -1051,7 +1247,7 @@
           try { await attachments.remove(file.id); await render(); }
           catch (_) { status.textContent = "לא ניתן להסיר את הקובץ."; }
         };
-        row.append(download, remove);
+        row.append(download, scanBtn, remove);
         list.append(row);
       });
     }
@@ -1063,6 +1259,10 @@
         await attachments.add(id, file);
         await render();
         status.textContent = "ה־PDF נשמר במכשיר הזה.";
+        var t = state.tasks.find(function (x) { return x.id === id; });
+        if (t && (!Array.isArray(t.subtasks) || t.subtasks.length === 0)) {
+          await scanSingleTaskPdf(id, file, status);
+        }
       } catch (error) {
         status.textContent = error.message || "לא ניתן לשמור את הקובץ.";
       } finally {
@@ -1340,6 +1540,7 @@
       if (!saveTasks()) { state.tasks = previous; throw Error("לא ניתן לשמור את המטלות במכשיר."); }
       renderTasks();
       renderPlan();
+      scheduleAutoPdfScan(900);
     },
     list: function () { return state.tasks.filter(function (t) { return !t.archived; }).map(function (t) { return {id:t.id, title:t.title, subject:t.subject, due:t.due, completed:t.completed}; }); },
     open: openTaskModal,
@@ -1382,6 +1583,8 @@
       input.value="";
     });
     renderPlan();
+    window.addEventListener("studybrain-files-synced", function () { scheduleAutoPdfScan(500); });
+    scheduleAutoPdfScan(1200);
 
   });
 })();

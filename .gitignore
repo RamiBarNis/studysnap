@@ -14,5 +14,7 @@ output/
 .claude/
 
 js/sync.js
+js/pdf-scanner.js
+js/pdf.worker.min.mjs
 
 supabase/.temp/

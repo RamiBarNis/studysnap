@@ -591,8 +591,27 @@ a {
 .card-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 14px;
+}
+
+.card-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#scan-pdfs-btn .icon {
+  width: 15px;
+  height: 15px;
+  color: var(--sb-gold-bright);
+}
+
+#scan-pdfs-btn.is-scanning {
+  border-color: rgba(232, 194, 82, 0.55);
+  color: var(--sb-gold-bright);
 }
 
 .card-head .icon {
@@ -3459,7 +3478,18 @@ dialog::backdrop {
   object-fit: contain;
 }
 
-.modal-header,
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-color: var(--sb-hairline);
+}
+
+.modal-header .icon-btn {
+  flex-shrink: 0;
+}
+
 .modal-footer {
   border-color: var(--sb-hairline);
 }
@@ -3498,7 +3528,26 @@ dialog::backdrop {
 .task-documents li {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.task-pdf-scan {
+  color: var(--sb-gold-bright);
+  border-color: rgba(232, 194, 82, 0.32);
+  background: rgba(232, 194, 82, 0.08);
+  flex-shrink: 0;
+}
+
+.task-pdf-scan:hover {
+  border-color: var(--sb-gold);
+  background: rgba(232, 194, 82, 0.18);
+  color: #fff3c4;
+}
+
+.task-pdf-scan .icon {
+  width: 14px;
+  height: 14px;
 }
 
 .task-documents-head {

@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Heebo:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" />
-  <link rel="stylesheet" href="css/styles.css?v=forest-1" />
-  <link rel="stylesheet" href="css/forest-theme.css?v=forest-1" />
+  <link rel="stylesheet" href="css/styles.css?v=forest-2" />
+  <link rel="stylesheet" href="css/forest-theme.css?v=forest-2" />
 </head>
 <body>
   <!-- ======================= APP DASHBOARD ======================= -->
@@ -279,9 +279,14 @@
               <span data-icon="list-checks"></span>
               <h1 id="checklist-title">המטלות שלי</h1>
               <span class="spacer"></span>
-              <button class="btn btn-primary btn-sm" type="button" id="add-task-btn">
-                <span data-icon="plus"></span> מטלה חדשה
-              </button>
+              <div class="card-head-actions">
+                <button class="btn btn-ghost btn-sm" type="button" id="scan-pdfs-btn" title="סריקת קובצי ה־PDF המצורפים והוספת צ׳ק ליסט תרגילים אוטומטית">
+                  <span data-icon="sparkles"></span> סריקת PDF
+                </button>
+                <button class="btn btn-primary btn-sm" type="button" id="add-task-btn">
+                  <span data-icon="plus"></span> מטלה חדשה
+                </button>
+              </div>
             </div>
             <div class="task-header-meta">
               <p class="task-count" id="progress-label" role="status">0 מטלות לביצוע</p>
@@ -293,10 +298,11 @@
             </div>
             <div class="task-toolbar">
               <div class="filter-row" role="group" aria-label="סינון מטלות">
-                <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">הכול</button>
+                <button class="filter-btn" type="button" data-filter="active" aria-pressed="true">רלוונטיות</button>
                 <button class="filter-btn" type="button" data-filter="todo" aria-pressed="false">לביצוע</button>
                 <button class="filter-btn" type="button" data-filter="in_progress" aria-pressed="false">במהלך ביצוע</button>
                 <button class="filter-btn" type="button" data-filter="done" aria-pressed="false">הושלמו</button>
+                <button class="filter-btn" type="button" data-filter="all" aria-pressed="false">הכול</button>
                 <button class="filter-btn" type="button" data-filter="archived" aria-pressed="false">ארכיון</button>
               </div>
               <div class="task-sort">
@@ -524,9 +530,9 @@
   <script src="js/study-stats.js?v=subject-hours-1"></script>
   <script src="js/pomodoro.js?v=forest-1"></script>
   <script src="js/task-backup.js?v=forest-1"></script>
-  <script src="js/app.js?v=forest-1"></script>
+  <script src="js/app.js?v=forest-2"></script>
   <script src="js/library.js?v=auto-sync-4"></script>
   <script src="js/workspace.js?v=obsidian-1"></script>
-  <script type="module" src="js/sync.js?v=sync-subjects-2"></script>
+  <script type="module" src="js/sync.js?v=forest-2"></script>
 </body>
 </html>
