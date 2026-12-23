@@ -6,7 +6,6 @@
   var MAX_CLOCK_SKEW = 10 * 60 * 1000;
   var REMOTE_SYNCED_GRACE = 5000;
   var STANDALONE_ID = "studybrain:standalone-pomodoro";
-  var DEFAULT_SUBJECTS = ["קומבינטוריקה", "מבוא להנדסת תוכנה"];
   var SUBJECT_COLORS = ["#38b896","#e8c252","#4cc3d9","#e08256","#7ec868","#b589d6"];
   function normalizeSubject(value) { return typeof value === "string" ? value.trim().slice(0, 200) : ""; }
   function collectSubjectChoices(courseNames) {
@@ -19,7 +18,6 @@
       list.push(normalized);
     }
     (Array.isArray(courseNames) ? courseNames : []).forEach(add);
-    DEFAULT_SUBJECTS.forEach(add);
     return list.sort(function (a, b) { return a.localeCompare(b, "he"); });
   }
   function subjectColor(subject) {
@@ -112,6 +110,7 @@
     return {
       get: get,
       flush: flush,
+      used: function(id){var r=records[id];return !!r && (r.endAt !== null || r.remaining !== r.duration);},
       duration: function(id){get(id);return records[id].duration;},
       subject: function(id){get(id);return records[id].subject || "";},
       setDuration: function(id,minutes){
@@ -136,6 +135,19 @@
         return save(true);
       },
       pause: function (id) { var current=get(id);records[id].remaining=current.remaining;records[id].endAt=null;return save(true); },
+      elapsed: function (id) { var current=get(id);return records[id].duration-current.remaining; },
+      // Save the minutes actually studied. While running, the session keeps the ID its full
+      // completion would have had, so another device finishing it cannot count it twice.
+      finish: function (id) {
+        var current=get(id), r=records[id], elapsed=r.duration-current.remaining;
+        if (current.remaining === 0 || elapsed < 60000) return false;
+        var sessionId=id+":"+(r.endAt === null ? "partial:"+now() : r.endAt);
+        if (!sessionIds.has(sessionId)) {
+          sessionIds.add(sessionId);
+          sessions.push({id:sessionId,completedAt:now(),duration:elapsed,subject:r.subject || ""});
+        }
+        r.remaining=r.duration;r.endAt=null;return save(true);
+      },
       reset: function (id) { get(id);records[id].remaining=records[id].duration;records[id].endAt=null;return save(true); },
       runningId: function () { return Object.keys(records).find(function (id) { return get(id).running; }); }
     };
@@ -146,7 +158,6 @@
       duration: DURATION,
       maxClockSkew: MAX_CLOCK_SKEW,
       remoteSyncedGrace: REMOTE_SYNCED_GRACE,
-      defaultSubjects: DEFAULT_SUBJECTS.slice(),
       collectSubjectChoices: collectSubjectChoices
     };
     return;
@@ -220,6 +231,10 @@
       value.remaining < duration ? "הטיימר מושהה" :
       mounted.id === STANDALONE_ID ? "" : minutes + " דקות למטלה הזאת, בקצב שלך";
     if (status.textContent !== message) status.textContent = message;
+    var finishBtn = el.querySelector(".task-timer-finish");
+    finishBtn.hidden = value.remaining === 0 || value.remaining === duration;
+    finishBtn.disabled = duration - value.remaining < 60000;
+    finishBtn.title = finishBtn.disabled ? "אפשר לשמור אחרי דקה אחת לפחות" : "";
     el.querySelector(".task-timer-toggle").textContent = mounted.id === STANDALONE_ID ? (value.running ? "השהיה" : value.remaining === 0 ? "התחל מחדש" : value.remaining < duration ? "המשך" : "התחל") : value.running ? "השהיה" : value.remaining === 0 ? "התחל מחדש · " + minutes + " דקות" : value.remaining < duration ? "המשך" : "התחל · " + minutes + " דקות";
     el.querySelectorAll(".focus-subject-option").forEach(function(button){
       button.disabled = !!subjectInput && subjectInput.disabled;
@@ -476,6 +491,8 @@
     standaloneId: STANDALONE_ID,
     openStandalone: openStandalone,
     runningId: function(){return clock.runningId();},
+    // Tasks with a used timer must not be removed when the shared list changes.
+    usedIds: function(ids){return ids.filter(function(id){return clock.used(id);});},
     remainingLabel: function () {
       var id = clock.runningId();
       return id ? format(clock.get(id).remaining) : "";
@@ -488,7 +505,7 @@
       mounts = mounts.filter(function(mount){return mount.el !== el && document.contains(mount.el);});
       mounts.push({el: el, id: id, duration: clock.duration(id)});
       el.innerHTML = '<label class="timer-duration">משך הסשן בדקות <input class="form-input focus-minutes" type="number" required min="1" max="180" step="1" value="' + clock.duration(id)/60000 + '"></label>' + (id === STANDALONE_ID ? "" : '<div class="task-timer-heading">זמן מיקוד למטלה</div>') +
-        '<div class="hourglass-stage" aria-hidden="true"><div class="hourglass"><div class="hourglass-turn"><i class="glass-cap"></i><div class="glass-bulbs"><i class="glass-top"></i><i class="glass-bottom"></i><i class="sand-stream"></i></div><i class="glass-cap"></i></div></div></div><div class="task-timer-time" role="timer" aria-live="off" dir="ltr">50:00</div><p class="task-timer-status" aria-live="polite"></p><div class="task-timer-controls"><button type="button" class="btn btn-primary task-timer-toggle">התחל · 50 דקות</button><button type="button" class="btn btn-ghost task-timer-reset">איפוס</button></div><p class="task-timer-storage" role="status"></p>';
+        '<div class="hourglass-stage" aria-hidden="true"><div class="hourglass"><div class="hourglass-turn"><i class="glass-cap"></i><div class="glass-bulbs"><i class="glass-top"></i><i class="glass-bottom"></i><i class="sand-stream"></i></div><i class="glass-cap"></i></div></div></div><div class="task-timer-time" role="timer" aria-live="off" dir="ltr">50:00</div><p class="task-timer-status" aria-live="polite"></p><div class="task-timer-controls"><button type="button" class="btn btn-primary task-timer-toggle">התחל · 50 דקות</button><button type="button" class="btn btn-ghost task-timer-finish" hidden>סיום ושמירה</button><button type="button" class="btn btn-ghost task-timer-reset">איפוס</button></div><p class="task-timer-storage" role="status"></p>';
       if (id === STANDALONE_ID) {
         var subjectLabel = document.createElement("label");
         subjectLabel.className = "focus-subject-label";
@@ -606,6 +623,10 @@
         }
         if (turn && !root.matchMedia("(prefers-reduced-motion: reduce)").matches) turn.classList.add("turning");
         update(clock.start(id, selectedSubject));
+      });
+      el.querySelector(".task-timer-finish").addEventListener("click", function () {
+        update(clock.finish(id));
+        el.querySelector(".task-timer-toggle").focus();
       });
       el.querySelector(".task-timer-reset").addEventListener("click", function () { update(clock.reset(id)); });
       renderSubjectChoices();

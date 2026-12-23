@@ -25,6 +25,32 @@ function rows(base = [], local = [], remote = [], key = row => row.id) {
   const map = list => Object.fromEntries((Array.isArray(list) ? list : []).map(row => [key(row), row]));
   return Object.values(mergeValue(map(base), map(local), map(remote)));
 }
+// Checklists merge per exercise. Order follows whichever side reordered or added items.
+function mergeTask(base, local, remote) {
+  const lists = [local?.subtasks, remote?.subtasks];
+  if (!lists.every(list => Array.isArray(list) && list.every(item => item && typeof item.id === 'string'))) {
+    return mergeValue(base, local, remote);
+  }
+  const strip = task => { if (!task) return task; const {subtasks, ...rest} = task; return rest; };
+  const baseList = Array.isArray(base?.subtasks) ? base.subtasks.filter(item => item && item.id) : [];
+  const merged = new Map(rows(baseList, local.subtasks, remote.subtasks).map(item => [item.id, item]));
+  const ids = list => list.map(item => item.id);
+  const first = same(ids(local.subtasks), ids(baseList)) ? remote.subtasks : local.subtasks;
+  const order = new Set([...ids(first), ...ids(local.subtasks), ...ids(remote.subtasks)]);
+  return {...mergeValue(strip(base), strip(local), strip(remote)),
+    subtasks: [...order].filter(id => merged.has(id)).map(id => merged.get(id))};
+}
+function mergeTasks(base = [], local = [], remote = []) {
+  const map = list => new Map((Array.isArray(list) ? list : []).map(task => [task.id, task]));
+  const b = map(base), l = map(local), r = map(remote);
+  return rows(base, local, remote).map(task => l.has(task.id) && r.has(task.id)
+    ? mergeTask(b.get(task.id), l.get(task.id), r.get(task.id)) : task);
+}
+function mergePrefs(base, local, remote) {
+  const merged = mergeValue(base || {}, local || {}, remote || {}) || {};
+  const joined = [local?.joined, remote?.joined].filter(Boolean).sort()[0];
+  return joined ? {...merged, joined} : merged;
+}
 const MAX_SESSION_MS = 180 * 60 * 1000;
 function normalizeSession(session) {
   if (!session || typeof session !== 'object' || Array.isArray(session)) return null;
@@ -99,8 +125,9 @@ export function mergeWorkspace(base, local, remote) {
     }
   }
   return {
-    version: 2,
-    tasks: rows(b.tasks, local.tasks, r.tasks),
+    version: 3,
+    prefs: mergePrefs(b.prefs, local.prefs, r.prefs),
+    tasks: mergeTasks(b.tasks, local.tasks, r.tasks),
     files: rows(b.files, local.files, r.files),
     exams: rows(b.exams, local.exams, r.exams),
     courses: rows(b.courses, local.courses, r.courses, name => name),

@@ -5,3 +5,8 @@ test('merges repeated backups without overwriting local progress',()=>{const old
 
 test('rejects impossible calendar dates while retaining valid leap days',()=>{const tasks=parse({tasks:[{id:'a',title:'A',due:'2026-02-31'},{id:'b',title:'B',due:'2028-02-29'}]});assert.equal(tasks[0].due,'No deadline');assert.equal(tasks[1].due,'2028-02-29');});
 test('preserves valid task status and ignores invalid status values',()=>{const tasks=parse({tasks:[{id:'a',title:'A',status:'in_progress'},{id:'b',title:'B',status:'bad'}]});assert.equal(tasks[0].status,'in_progress');assert.equal(tasks[1].status,undefined);});
+test('checklist items get repeatable unique IDs and shared fields are validated',()=>{
+ const raw={tasks:[{id:'a',title:'A',sharedId:'lamda:assign:1',url:'https://lemida.biu.ac.il/mod/assign/view.php?id=1',subtasks:[{label:'1'},{id:'q',label:'2'},{id:'q',label:'3'}]},{id:'b',title:'B',url:'javascript:alert(1)'}]};
+ const once=parse(raw);assert.deepEqual(once[0].subtasks.map(s=>s.id),['i0','q','q~1']);assert.deepEqual(parse({tasks:once}),once);
+ assert.equal(once[0].sharedId,'lamda:assign:1');assert.ok(once[0].url);assert.equal(once[1].url,undefined);
+});

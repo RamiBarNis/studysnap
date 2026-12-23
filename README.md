@@ -25,10 +25,10 @@ and IndexedDB belong to the origin, including hostname and port.
 
 ## Account and automatic sync
 
-Sign in with the same Supabase email/password account on every device. Tasks,
+Sign in with Google on every device; accounts that already have a password can still
+use it. There is no email sign-up. Tasks,
 PDF attachments, course/library files, course names, exams, Pomodoro history and
-the active timer sync automatically. Google OAuth is supported by the UI when
-it is enabled in the Supabase project's Auth settings; it is currently disabled.
+the active timer sync automatically.
 The old Python/Google session endpoints remain for compatibility but are no
 longer used by the app's sign-in interface.
 
@@ -36,7 +36,8 @@ The first account on a browser imports its existing guest data. Each account has
 separate localStorage keys and an IndexedDB database; logging out returns to an
 empty guest workspace and keeps that account's offline cache. Local edits are
 saved immediately, then uploaded after a short debounce. Realtime events trigger
-refreshes; foreground, reconnect, and a 15-second fallback also reconcile data.
+refreshes; foreground, reconnect, and a 60-second fallback also reconcile data. The
+workspace is downloaded only when its revision changed.
 Closed mobile apps catch up on reopening. This does not install an offline app
 shell: an already-open page can continue editing without a network connection.
 
@@ -53,10 +54,30 @@ cannot replace a newer timer start. Completed sessions merge by stable ID. All
 workspace/database access is restricted to the authenticated account by RLS.
 The private workspace payload is currently limited to 4 MB, and files to 25 MB each.
 
+## Shared homework
+
+`studybrain_assignments` holds one homework list for every signed-in student. Each
+student's marks, checklist, archive and study sessions stay in their own private
+workspace. Tasks link to a row through `sharedId`; `js/shared-homework.js` holds the
+rules and `src/catalog.mjs` the screens. Students choose their courses, get a link to
+Lamda, and do not receive homework that was due before they joined.
+
+Only users in `studybrain_admins` can publish; the database enforces this. In the
+Files tab the publisher selects a Lamda scan JSON, reviews it and publishes. PDFs and
+submission status are never published. Submitted work is marked in the publisher's own
+account only. A published item can be hidden and restored, not deleted.
+
+The workspace payload is version 3. Older open tabs refuse it and ask for a refresh.
+
+Setup: run `supabase/migrations/20261223170000_shared_assignments.sql` in the Supabase
+SQL editor, then add the publisher with
+`insert into public.studybrain_admins select id from auth.users where email = '<email>';`
+
 ## Task focus sessions
 
 Open a task and choose “התחל · 50 דקות”. The timer is in the task details, with
-pause/resume/reset. Closing the dialog does not stop it. Refresh reconstructs the
+pause/resume/reset. “סיום ושמירה” records the minutes studied so far (at least one); reset
+discards them. Closing the dialog does not stop it. Refresh reconstructs the
 remaining time from the stored deadline, so background tabs do not slow it down.
 Starting another task pauses the prior running task and preserves its remaining
 time. Finishing a timer does not automatically mark homework completed.
@@ -67,10 +88,15 @@ first task so the user can start that task's timer.
 
 Installed at `~/.codex/skills/biu-homework-scan/SKILL.md`.
 Invoke `$biu-homework-scan` to open Bar-Ilan Lamda in Chrome, sign in yourself when
-needed, and scan all accessible courses/topic sections for assignments.
-It produces sourced reports and JSON under `study-files/moodle-scans/` (Git ignored),
-tracks coverage and uncertain deadlines, and does not submit assignments or
-silently replace app tasks. Scan reports stay private on the local machine and are excluded from publication.
+needed, and check the next one or two homework assignments in each selected
+subject. The skill keeps per-course progress in the Git-ignored
+`study-files/moodle-scans/lamda-memory.json` and uses the course assignment
+indexes. A broader scan requires an explicit request.
+Each requested homework pull also syncs verified assignments and instructor PDFs
+to StudyBrain and marks confirmed submissions complete there, even if no new
+homework was posted. Explicit read-only checks skip app writes. The skill never
+submits anything to Lamda. Reports and pending sync records remain private under
+`study-files/moodle-scans/` and are excluded from publication.
 
 ## Course files
 
@@ -86,7 +112,11 @@ remain only on that device. No automatic Moodle sync or AI/OCR extraction.
 ```sh
 npm test
 .venv/bin/python -m unittest discover -s tests -p 'test_*.py'
+npm run build && npm run test:browser
 ```
+
+`test:browser` runs a publisher and several students in Chrome against a simulated
+backend. It does not contact the real Supabase project.
 
 Timer tests cover exact duration, pause/reload, task switching, background expiry,
 reset and unavailable storage. Auth tests cover CSRF/origin, missing configuration,

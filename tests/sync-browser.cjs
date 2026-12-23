@@ -12,7 +12,7 @@ if(!emailA || !emailB || !password) throw Error('Provide two disposable confirme
  for(const [i,p] of pages.entries()){p.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.message)});await p.goto(appURL);}
  const [a,b,c]=pages;
  async function login(p,email){
-  await p.locator('#auth-open').click();await p.locator('#sync-email').fill(email);
+  await p.locator('#login-gate').waitFor();if(!await p.locator('#sync-email').isVisible())await p.locator('#login-gate summary').click();await p.locator('#sync-email').fill(email);
   await p.locator('#sync-password').fill(password);
   await p.locator('#sync-auth button[value="login"]').click();
   await p.waitForFunction(()=>document.querySelector('#sync-status').textContent.startsWith('מסונכרן'),{},{timeout:45000});

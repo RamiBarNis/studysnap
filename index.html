@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Heebo:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" />
   <link rel="stylesheet" href="css/styles.css?v=forest-2" />
-  <link rel="stylesheet" href="css/forest-theme.css?v=forest-2" />
+  <link rel="stylesheet" href="css/forest-theme.css?v=shared-1" />
 </head>
 <body>
   <!-- ======================= APP DASHBOARD ======================= -->
@@ -24,7 +24,7 @@
         <div class="nav-links">
           <button id="open-pomodoro" class="btn btn-ghost btn-sm" type="button"><span data-icon="timer"></span> פומודורו</button>
           <button class="icon-btn theme-toggle" type="button" aria-label="החלפת ערכת נושא"></button>
-          <div id="auth-control"><button id="auth-open" type="button" class="btn btn-ghost btn-sm">התחברות וסנכרון</button><span id="auth-name" hidden></span></div>
+          <div id="auth-control"><span id="auth-name" hidden></span></div>
         </div>
       </div>
       <div id="auth-sync-status" class="container sync-summary" role="status" dir="rtl"></div>
@@ -143,6 +143,7 @@
               <span class="sb-panel-kicker">ספריית קורסים</span>
               <h2 id="home-courses-title">הקורסים שלי</h2>
             </div>
+            <button id="choose-courses" class="btn btn-ghost" type="button" aria-haspopup="dialog" hidden>בחירת קורסים</button>
             <button id="add-course" class="btn btn-ghost" type="button" aria-haspopup="dialog"><span data-icon="plus"></span> הוספת קורס</button>
           </div>
           <p id="course-status" class="workspace-status" role="status"></p>
@@ -325,6 +326,7 @@
                 </div>
               </div>
             </div>
+            <section id="shared-pending" class="shared-pending" hidden></section>
             <ul class="task-list" id="task-list"></ul>
           </section>
 
@@ -362,21 +364,29 @@
           <section class="card" id="sync-panel" dir="rtl" aria-labelledby="sync-title">
             <div class="card-head"><span data-icon="rotate-ccw"></span><h2 id="sync-title">סנכרון בין מכשירים</h2></div>
             <p class="card-sub">מטלות, קבצים, מבחנים ופומודורו — נשמרים ומסתנכרנים אוטומטית בכל המכשירים.</p>
-            <form id="sync-auth">
-              <button class="btn btn-ghost" type="button" id="sync-google" hidden>המשך עם Google</button>
-              <label class="form-label" for="sync-email">דוא״ל</label>
-              <input class="form-input" id="sync-email" type="email" autocomplete="email" required />
-              <label class="form-label" for="sync-password">סיסמה</label>
-              <input class="form-input" id="sync-password" type="password" autocomplete="current-password" minlength="6" required />
-              <div class="file-actions">
-                <button class="btn btn-primary" type="submit" value="login">התחברות</button>
-                <button class="btn btn-ghost" type="submit" value="signup">יצירת חשבון</button>
-              </div>
-            </form>
             <div id="sync-actions" hidden>
               <p id="sync-user" dir="auto"></p>
             </div>
             <p id="sync-status" class="workspace-status"></p>
+          </section>
+
+          <section class="card" id="publish-panel" aria-labelledby="publish-title" hidden>
+            <div class="card-head"><span data-icon="upload"></span><h2 id="publish-title">פרסום שיעורי בית</h2></div>
+            <p class="card-sub">בחר קובץ JSON מסריקת הלמדה. דבר לא יתפרסם לפני שתאשר.</p>
+            <label class="btn btn-ghost file-pick">בחירת סריקה
+              <input id="publish-file" type="file" accept=".json,application/json" />
+            </label>
+            <p id="publish-status" class="workspace-status" role="status"></p>
+            <div id="publish-preview" hidden>
+              <div id="publish-items"></div>
+              <p id="publish-skipped" class="card-sub"></p>
+              <p id="publish-private" class="card-sub"></p>
+              <button id="publish-confirm" class="btn btn-primary" type="button">פרסום לכולם</button>
+            </div>
+            <details>
+              <summary>מטלות שפורסמו</summary>
+              <ul id="publish-existing" class="publish-existing"></ul>
+            </details>
           </section>
 
           <section class="card" aria-labelledby="backup-title">
@@ -456,6 +466,26 @@
     </footer>
   </div>
 
+  <div id="login-gate" class="login-gate" dir="rtl" hidden>
+    <main class="login-card" aria-labelledby="login-title">
+      <h1 id="login-title" tabindex="-1">StudyBrain</h1>
+      <p>שיעורי הבית של הקורס במקום אחד. הסימונים ושעות הלמידה אישיים לכל סטודנט.</p>
+      <button class="btn btn-primary" type="button" id="sync-google">המשך עם Google</button>
+      <p id="login-status" class="workspace-status" role="status"></p>
+      <details>
+        <summary>יש לי חשבון קיים עם סיסמה</summary>
+        <form id="sync-auth">
+          <label class="form-label" for="sync-email">דוא״ל</label>
+          <input class="form-input" id="sync-email" type="email" autocomplete="email" required />
+          <label class="form-label" for="sync-password">סיסמה</label>
+          <input class="form-input" id="sync-password" type="password" autocomplete="current-password" required />
+          <button class="btn btn-ghost" type="submit" value="login">התחברות</button>
+        </form>
+      </details>
+      <p class="card-sub">סטודנטים אחרים לא רואים את הנתונים שלך. למנהל האתר יש גישה טכנית לנתונים השמורים. <a href="privacy.html">מדיניות פרטיות</a></p>
+    </main>
+  </div>
+
   <!-- Modal + toast mount points -->
   <div id="modal-root"></div>
   <div class="toast-region" id="toast-root" aria-live="polite"></div>
@@ -470,6 +500,15 @@
         <button class="btn btn-primary" type="submit">הוספה</button>
         <button id="add-course-cancel" class="btn btn-ghost" type="button">ביטול</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="course-picker-dialog" class="course-sheet" dir="rtl" aria-labelledby="course-picker-title">
+    <form method="dialog">
+      <h2 id="course-picker-title">אילו קורסים אתה לומד?</h2>
+      <p class="card-sub">שיעורי הבית של הקורסים המסומנים יופיעו אצלך. אפשר לשנות את הבחירה בכל עת.</p>
+      <div id="course-picker-list" class="course-picker-list"></div>
+      <div class="exam-actions"><button class="btn btn-primary" type="submit">שמירה</button></div>
     </form>
   </dialog>
 
@@ -491,7 +530,7 @@
       <p id="task-completion-name" dir="auto"></p>
       <div class="exam-actions">
         <button type="submit" value="cancel" class="btn btn-ghost" autofocus>ביטול</button>
-        <button type="submit" value="complete" class="btn btn-primary">כן, סיימתי</button>
+        <button type="submit" value="complete" id="task-completion-confirm" class="btn btn-primary">כן, סיימתי</button>
       </div>
     </form>
   </dialog>
@@ -524,15 +563,16 @@
   </dialog>
 
   <datalist id="course-suggestions"></datalist>
-  <script src="js/account-storage.js?v=sync-2"></script>
+  <script src="js/account-storage.js?v=shared-1"></script>
   <script src="js/icons.js?v=forest-1"></script>
   <script src="js/data.js?v=qa-5"></script>
   <script src="js/study-stats.js?v=subject-hours-1"></script>
-  <script src="js/pomodoro.js?v=forest-1"></script>
-  <script src="js/task-backup.js?v=forest-1"></script>
-  <script src="js/app.js?v=forest-2"></script>
+  <script src="js/pomodoro.js?v=shared-1"></script>
+  <script src="js/task-backup.js?v=shared-1"></script>
+  <script src="js/shared-homework.js?v=shared-1"></script>
+  <script src="js/app.js?v=shared-1"></script>
   <script src="js/library.js?v=auto-sync-4"></script>
   <script src="js/workspace.js?v=obsidian-1"></script>
-  <script type="module" src="js/sync.js?v=forest-2"></script>
+  <script type="module" src="js/sync.js?v=shared-1"></script>
 </body>
 </html>

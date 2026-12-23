@@ -125,22 +125,19 @@ test('server-synced clocks let another device finalize a locked timer shortly af
   assert.equal(macEarly.sessions()[0].subject,'מבוא להנדסת תוכנה');
 });
 
-test('subject choices include all courses beyond 4 and always offer exact Combinatorics and Intro to Software Engineering',()=>{
-  const defaultsOnly=collectSubjectChoices([]);
-  assert.ok(defaultsOnly.includes('קומבינטוריקה'));
-  assert.ok(defaultsOnly.includes('מבוא להנדסת תוכנה'));
-
-  const many=collectSubjectChoices(['אלגברה לינארית','אשנב להנדסה','בדידה','חדו״א 1','פיזיקה 1']);
-  assert.equal(many.length,7);
-  assert.ok(many.includes('קומבינטוריקה'));
-  assert.ok(many.includes('מבוא להנדסת תוכנה'));
-  assert.ok(many.includes('פיזיקה 1'));
-
-  const withLongerPrefixCourse=collectSubjectChoices([
-    'אלגברה לינארית','אשנב להנדסה','חדו״א 1','מבוא להנדסת תוכנה ומחשבים','פיזיקה 1','קומבינטוריקה'
-  ]);
-  assert.equal(withLongerPrefixCourse.length,7);
-  assert.ok(withLongerPrefixCourse.includes('קומבינטוריקה'));
-  assert.ok(withLongerPrefixCourse.includes('מבוא להנדסת תוכנה'));
-  assert.ok(withLongerPrefixCourse.includes('מבוא להנדסת תוכנה ומחשבים'));
+test('subject choices come only from the student\'s own courses',()=>{
+  assert.deepEqual(collectSubjectChoices([]),[]);
+  assert.deepEqual(collectSubjectChoices([' פיזיקה 1 ','אלגברה','אלגברה','']),['אלגברה','פיזיקה 1']);
+});
+test('finishing early records the minutes studied once; under a minute records nothing',()=>{
+  const s=setup();s.clock.start('a','אלגברה');s.advance(59000);assert.equal(s.clock.finish('a'),false);assert.equal(s.clock.get('a').running,true);
+  s.advance(26*60000+1000);assert.equal(s.clock.finish('a'),true);
+  assert.deepEqual(s.clock.sessions().map(x=>[x.duration,x.subject]),[[27*60000,'אלגברה']]);
+  assert.deepEqual(s.clock.get('a'),{remaining:duration,running:false});assert.equal(s.clock.finish('a'),false);
+  s.clock.start('a','אלגברה');s.advance(120000);s.clock.pause('a');s.advance(500000);assert.equal(s.clock.finish('a'),true);
+  assert.deepEqual(s.reload().sessions().map(x=>x.duration),[27*60000,120000]);
+});
+test('a session finished early is not counted again by a device that let it run out',()=>{
+  const a=setup();a.clock.start('t');const b=setup(a.storage.getItem());a.advance(600000);a.clock.finish('t');
+  b.advance(duration+1);assert.equal(b.clock.sessions()[0].id,a.clock.sessions()[0].id);
 });
