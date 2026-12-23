@@ -348,9 +348,7 @@ async function selectAccount(next) {
   } catch(error) {switching=false;document.body.inert=false;status('לא ניתן להעביר את הנתונים לחשבון: '+error.message);}
 }
 function showLogin(visible) {
-  $('login-gate').hidden = !visible;
-  $('view-app').inert = visible;
-  if (visible) $('login-title').focus();
+  document.documentElement.classList.toggle('signed-out', visible);
 }
 const authForm = $('sync-auth');
 const authEmail = $('sync-email');
@@ -379,10 +377,11 @@ authForm.addEventListener('submit',async event=>{
     authEmail.readOnly = authPassword.readOnly = false;
   }
 });
-$('sync-google').onclick=async()=>{
+for (const button of document.querySelectorAll('[data-google-login]')) button.onclick=async()=>{
   if (authBusy) return;
+  status('עוברים ל־Google…');
   try{check(await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}}));}
-  catch(error){status(error.message);}
+  catch(_){status(navigator.onLine?'לא ניתן לפתוח את הכניסה עם Google. נסה שוב.':'אין חיבור לאינטרנט. התחבר לרשת ונסה שוב.');}
 };
 async function logout() {
   try {check(await client.auth.signOut({scope:'local'}));}
@@ -457,5 +456,5 @@ window.addEventListener('focus',()=>{
 syncClockOffset();
 setInterval(()=>{if(!document.hidden && !running)sync(true);},60000);
 fetch(URL+'/auth/v1/settings',{headers:{apikey:KEY}}).then(r=>r.json()).then(settings=>{
-  $('sync-google').hidden=settings.external?.google===false;
+  for (const button of document.querySelectorAll('[data-google-login]')) button.hidden=settings.external?.google===false;
 }).catch(()=>{});

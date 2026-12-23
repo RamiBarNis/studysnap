@@ -4098,44 +4098,236 @@ dialog::backdrop {
 }
 
 /* ==================== SIGN-IN & SHARED HOMEWORK ==================== */
-.login-gate {
-  position: fixed;
-  inset: 0;
-  z-index: 200;
-  display: grid;
-  place-items: center;
-  padding: 20px 16px;
-  overflow: auto;
-  background: linear-gradient(rgba(6, 16, 19, 0.72), rgba(6, 16, 19, 0.9)), url("../assets/wild-forest.jpg") center / cover;
-}
-
-.login-gate[hidden] {
+.landing {
   display: none;
 }
 
-.login-card {
-  width: min(420px, 100%);
-  display: grid;
-  gap: 16px;
-  padding: 32px 24px;
-  background: var(--sb-surface-solid);
+.signed-out .landing {
+  display: block;
+  min-height: 100dvh;
+  background: var(--sb-forest-base);
   color: var(--sb-ink);
-  border: 1px solid var(--sb-hairline-strong);
-  border-radius: 18px;
 }
 
-.login-card h1 {
+.signed-out #view-app {
+  display: none;
+}
+
+.landing-wrap {
+  width: min(1080px, 100% - 40px);
+  margin-inline: auto;
+}
+
+.landing-top {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 20px;
+}
+
+.landing-brand {
+  font-family: var(--sb-font-display);
+  font-size: 1.4rem;
+}
+
+.landing-text-login {
+  min-height: 44px;
+  padding-inline: 12px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.landing-text-login:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.landing-hero {
+  padding-block: 120px 72px;
+  background: linear-gradient(rgba(6, 16, 19, 0.62), rgba(6, 16, 19, 0.72) 60%, var(--sb-forest-base)), url("../assets/wild-forest.jpg") center top / cover;
+}
+
+.landing-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  align-items: center;
+  gap: 72px;
+}
+
+.landing h1,
+.landing h2 {
   margin: 0;
+  font-family: var(--sb-font-display);
+  font-weight: 500;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.landing h1 {
+  font-size: clamp(2.2rem, 4.9vw, 3.9rem);
   outline: none;
 }
 
-.login-card p {
-  margin: 0;
+.landing h1 span {
+  display: block;
 }
 
-.login-card summary {
-  padding-block: 8px;
+.landing h2 {
+  font-size: clamp(1.8rem, 3.4vw, 2.6rem);
+}
+
+.landing-intro > p:not(.landing-status),
+.landing-section-text p {
+  max-width: 34em;
+  margin: 20px 0 0;
+  font-size: 1.125rem;
+  line-height: 1.7;
+}
+
+.google-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  margin-top: 32px;
+  padding-inline: 24px;
+  background: #fff;
+  color: #1f1f1f;
+  border: 0;
+  border-radius: 10px;
+  font: 600 1.05rem var(--sb-font-sans);
   cursor: pointer;
+}
+
+.google-button:hover {
+  background: #e9f3f0;
+}
+
+.google-button[hidden],
+.landing-text-login[hidden] {
+  display: none;
+}
+
+.landing button:focus-visible,
+.landing a:focus-visible,
+.landing summary:focus-visible {
+  outline: 3px solid var(--sb-ring-focus);
+  outline-offset: 3px;
+}
+
+.landing-status {
+  min-height: 1.7em;
+  margin: 12px 0 0;
+}
+
+.landing-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+}
+
+.landing-hero .landing-shot {
+  max-width: 380px;
+  justify-self: end;
+}
+
+.landing-study {
+  padding-block: 88px;
+}
+
+.landing-study-shots {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 40px;
+  margin-top: 48px;
+}
+
+.landing-start {
+  padding-block: 72px;
+  background: #0e2a2b;
+}
+
+.landing-start-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  gap: 40px;
+}
+
+.landing-start ol {
+  display: grid;
+  gap: 22px;
+  margin: 0;
+  padding-inline-start: 1.4em;
+  font-size: 1.125rem;
+  line-height: 1.6;
+}
+
+.landing-start li::marker {
+  color: var(--sb-gold);
+  font-weight: 700;
+}
+
+.landing-footer {
+  padding-block: 40px;
+  color: var(--sb-ink-soft);
+  font-size: 0.95rem;
+}
+
+.landing-footer p {
+  max-width: 60em;
+  margin: 0 0 8px;
+}
+
+.landing-footer a {
+  color: var(--sb-teal-soft-text);
+}
+
+.landing-footer summary {
+  width: fit-content;
+  padding-block: 12px;
+  cursor: pointer;
+}
+
+.landing-footer form {
+  max-width: 360px;
+}
+
+@media (max-width: 760px) {
+  .landing-hero {
+    padding-block: 104px 56px;
+  }
+
+  .landing-hero-grid,
+  .landing-study-shots,
+  .landing-start-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .landing-hero-grid {
+    gap: 40px;
+  }
+
+  .landing-hero .landing-shot {
+    justify-self: center;
+  }
+
+  .landing-study {
+    padding-block: 64px;
+  }
+
+  .google-button {
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 #sync-auth {

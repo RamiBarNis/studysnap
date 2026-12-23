@@ -3,13 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>StudyBrain — סביבת לימודים</title>
-  <meta name="description" content="Sync university course files, assignment deadlines, and focus sessions across your devices." />
+  <title>StudyBrain — שיעורי בית ושעות לימוד</title>
+  <meta name="description" content="שיעורי הבית של הקורס ומועדי ההגשה ברשימה אחת, עם מעקב אישי אחרי ההתקדמות ושעות הלימוד." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Heebo:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" />
   <link rel="stylesheet" href="css/styles.css?v=forest-2" />
-  <link rel="stylesheet" href="css/forest-theme.css?v=shared-1" />
+  <link rel="stylesheet" href="css/forest-theme.css?v=landing-1" />
+  <script>
+    /* Show the landing page at once to visitors, without a flash of the empty app. */
+    try { if (!localStorage.getItem("studybrain-active-account")) document.documentElement.classList.add("signed-out"); }
+    catch (_) { document.documentElement.classList.add("signed-out"); }
+  </script>
 </head>
 <body>
   <!-- ======================= APP DASHBOARD ======================= -->
@@ -466,14 +471,51 @@
     </footer>
   </div>
 
-  <div id="login-gate" class="login-gate" dir="rtl" hidden>
-    <main class="login-card" aria-labelledby="login-title">
-      <h1 id="login-title" tabindex="-1">StudyBrain</h1>
-      <p>שיעורי הבית של הקורס במקום אחד. הסימונים ושעות הלמידה אישיים לכל סטודנט.</p>
-      <button class="btn btn-primary" type="button" id="sync-google">המשך עם Google</button>
-      <p id="login-status" class="workspace-status" role="status"></p>
+  <div id="login-gate" class="landing" dir="rtl">
+    <header class="landing-wrap landing-top">
+      <span class="landing-brand" dir="ltr">StudyBrain</span>
+      <button class="landing-text-login" type="button" data-google-login>התחברות</button>
+    </header>
+    <main>
+      <section class="landing-hero" aria-labelledby="login-title">
+        <div class="landing-wrap landing-hero-grid">
+          <div class="landing-intro">
+            <h1 id="login-title" tabindex="-1"><span>שיעורי הבית של הקורס.</span> <span>ההתקדמות שלך.</span></h1>
+            <p>המטלות ומועדי ההגשה מהלמדה מחכים לך ברשימה אחת. מסמנים מה סיימת, לומדים עם טיימר ורואים כמה שעות השקעת בכל מקצוע.</p>
+            <button class="google-button" type="button" id="sync-google" data-google-login><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.71a5.4 5.4 0 0 1 0-3.42V4.96H.96a9 9 0 0 0 0 8.08l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59A9 9 0 0 0 .96 4.96l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg><span>התחברות עם Google</span></button>
+            <p id="login-status" class="landing-status" role="status"></p>
+          </div>
+          <img class="landing-shot" src="assets/landing-tasks.jpg" width="804" height="1116" alt="רשימת מטלות לדוגמה: תרגיל אחד הושלם, ובשני סומנו שלוש שאלות מתוך חמש" />
+        </div>
+      </section>
+
+      <section class="landing-wrap landing-study" aria-labelledby="landing-study-title">
+        <div class="landing-section-text">
+          <h2 id="landing-study-title">כל סשן לימוד נספר אצלך</h2>
+          <p>בוחרים מקצוע, מפעילים טיימר ולומדים. גם אם עצרת באמצע, אפשר לשמור את הדקות שלמדת. בסוף השבוע רואים לאן הלך הזמן.</p>
+        </div>
+        <div class="landing-study-shots">
+          <img class="landing-shot" src="assets/landing-focus.jpg" width="872" height="1064" loading="lazy" alt="טיימר מיקוד בחדו״א עם 28 דקות שנותרו" />
+          <img class="landing-shot" src="assets/landing-hours.jpg" width="752" height="552" loading="lazy" alt="גרף לדוגמה של שעות הלימוד בכל יום בשבוע, מחולק לפי מקצוע" />
+        </div>
+      </section>
+
+      <section class="landing-start" aria-labelledby="landing-start-title">
+        <div class="landing-wrap landing-start-grid">
+          <h2 id="landing-start-title">איך מתחילים</h2>
+          <ol>
+            <li><strong>מתחברים עם Google.</strong> לא צריך להמציא סיסמה חדשה.</li>
+            <li><strong>בוחרים קורסים.</strong> שיעורי הבית שלהם מופיעים אצלך, עם קישור ישיר ללמדה.</li>
+            <li><strong>מסמנים ולומדים.</strong> הכול נשמר בחשבון שלך ומסתנכרן בין הטלפון למחשב.</li>
+          </ol>
+        </div>
+      </section>
+    </main>
+    <footer class="landing-wrap landing-footer">
+      <p>סטודנטים אחרים לא רואים את הסימונים והשעות שלך. למנהל האתר יש גישה טכנית לנתונים השמורים. <a href="privacy.html">מדיניות פרטיות</a></p>
+      <p>StudyBrain הוא פרויקט עצמאי ואינו אתר רשמי של אוניברסיטת בר־אילן. ההגשה עצמה נעשית בלמדה.</p>
       <details>
-        <summary>יש לי חשבון קיים עם סיסמה</summary>
+        <summary>כניסה לחשבון קיים עם סיסמה</summary>
         <form id="sync-auth">
           <label class="form-label" for="sync-email">דוא״ל</label>
           <input class="form-input" id="sync-email" type="email" autocomplete="email" required />
@@ -482,8 +524,7 @@
           <button class="btn btn-ghost" type="submit" value="login">התחברות</button>
         </form>
       </details>
-      <p class="card-sub">סטודנטים אחרים לא רואים את הנתונים שלך. למנהל האתר יש גישה טכנית לנתונים השמורים. <a href="privacy.html">מדיניות פרטיות</a></p>
-    </main>
+    </footer>
   </div>
 
   <!-- Modal + toast mount points -->
@@ -573,6 +614,6 @@
   <script src="js/app.js?v=shared-1"></script>
   <script src="js/library.js?v=auto-sync-4"></script>
   <script src="js/workspace.js?v=obsidian-1"></script>
-  <script type="module" src="js/sync.js?v=shared-1"></script>
+  <script type="module" src="js/sync.js?v=landing-1"></script>
 </body>
 </html>

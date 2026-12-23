@@ -92,7 +92,15 @@ async function students(browser,url){
   db.rows.set('old',row(8,{due_date:day(-1)}));db.rows.set('phys',row(9,{course:'פיזיקה'}));
   const [b,c]=await Promise.all([open(browser,db,url,{width:390,height:844}),open(browser,db,url)]);
   await b.locator('#login-gate').waitFor();assert.ok(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  fs.mkdirSync('output/shared',{recursive:true});await b.screenshot({path:'output/shared/login-mobile.png'});
+  fs.mkdirSync('output/shared',{recursive:true});
+  const visitor=await open(browser,db,url,{width:1280,height:800});await visitor.locator('#login-gate').waitFor();
+  assert.equal(await visitor.locator('#view-app').isVisible(),false);
+  for(const [p,name] of [[b,'mobile'],[visitor,'desktop']]){
+    await p.evaluate(async()=>{for(const i of document.querySelectorAll('.landing img')){i.loading='eager';await i.decode();}});
+    await p.screenshot({path:'output/shared/landing-'+name+'.png',fullPage:true});}
+  let destination='';await visitor.route(/\/auth\/v1\/authorize/,r=>{destination=r.request().url();return r.fulfill({body:'google'});});
+  await visitor.click('#sync-google');await visitor.waitForURL(/authorize/);assert.match(destination,/provider=google/);await visitor.context().close();
+
   await login(b,2,{pick:false});await b.locator('#course-picker-dialog').waitFor();await b.screenshot({path:'output/shared/picker-mobile.png'});
   await b.locator('#course-picker-dialog input[value="פיזיקה"]').uncheck();await b.click('#course-picker-dialog button');await login(c,3);
   await until(b,()=>window.StudyBrainTasks.snapshot().length===2);await until(c,()=>window.StudyBrainTasks.snapshot().length===3);

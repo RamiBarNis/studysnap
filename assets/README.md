@@ -18,3 +18,7 @@ only. Tall dark navy and teal trees framing the scene, mossy ground and little v
 flowers, soft blue moonlight shafts from upper center, subtle dim violet glow lower
 center, volumetric haze and realistic 3D texture. Calm dark center behind UI, rich
 depth, subdued contrast. No heart, organs, UI, cards, text, people or watermark.
+
+## landing-tasks.jpg, landing-focus.jpg, landing-hours.jpg
+Screenshots of the real interface with invented sample tasks and sessions, used on the
+landing page. No student data appears in them.
