@@ -4118,47 +4118,23 @@ dialog::backdrop {
   margin-inline: auto;
 }
 
-.landing-top {
-  position: absolute;
-  inset-inline: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-block: 20px;
-}
-
 .landing-brand {
   font-family: var(--sb-font-display);
   font-size: 1.4rem;
 }
 
-.landing-text-login {
-  min-height: 44px;
-  padding-inline: 12px;
-  background: none;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.landing-text-login:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
 .landing-hero {
-  padding-block: 120px 72px;
-  background: linear-gradient(rgba(6, 16, 19, 0.62), rgba(6, 16, 19, 0.72) 60%, var(--sb-forest-base)), url("../assets/wild-forest.jpg") center top / cover;
+  display: grid;
+  align-items: center;
+  min-height: 100svh;
+  padding-block: 48px;
+  background: linear-gradient(rgba(6, 16, 19, 0.5), rgba(6, 16, 19, 0.7) 60%, var(--sb-forest-base)), url("../assets/wild-forest.jpg") center / cover;
 }
 
-.landing-hero-grid {
+.landing-welcome {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
-  align-items: center;
-  gap: 72px;
+  justify-items: center;
+  text-align: center;
 }
 
 .landing h1,
@@ -4171,19 +4147,16 @@ dialog::backdrop {
 }
 
 .landing h1 {
-  font-size: clamp(2.2rem, 4.9vw, 3.9rem);
+  margin-top: 40px;
+  font-size: clamp(3rem, 8vw, 5rem);
   outline: none;
-}
-
-.landing h1 span {
-  display: block;
 }
 
 .landing h2 {
   font-size: clamp(1.8rem, 3.4vw, 2.6rem);
 }
 
-.landing-intro > p:not(.landing-status),
+.landing-welcome > p:not(.landing-status),
 .landing-section-text p {
   max-width: 34em;
   margin: 20px 0 0;
@@ -4210,8 +4183,7 @@ dialog::backdrop {
   background: #e9f3f0;
 }
 
-.google-button[hidden],
-.landing-text-login[hidden] {
+.google-button[hidden] {
   display: none;
 }
 
@@ -4234,46 +4206,63 @@ dialog::backdrop {
   border-radius: 14px;
 }
 
-.landing-hero .landing-shot {
-  max-width: 380px;
-  justify-self: end;
-}
-
 .landing-study {
   padding-block: 88px;
 }
 
 .landing-study-shots {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
-  gap: 40px;
+  gap: 32px;
   margin-top: 48px;
 }
 
-.landing-start {
+.landing-install-link {
+  padding-block: 12px;
+  color: var(--sb-ink);
+  text-underline-offset: 4px;
+}
+
+.landing-install {
   padding-block: 72px;
   background: #0e2a2b;
 }
 
-.landing-start-grid {
+.landing-install-grid {
   display: grid;
-  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   gap: 40px;
 }
 
-.landing-start ol {
+.install-steps {
   display: grid;
-  gap: 22px;
+  gap: 14px;
   margin: 0;
-  padding-inline-start: 1.4em;
-  font-size: 1.125rem;
+  padding-inline-start: 1.5em;
   line-height: 1.6;
 }
 
-.landing-start li::marker {
+.landing .install-steps {
+  gap: 20px;
+  font-size: 1.125rem;
+}
+
+.install-steps li::marker {
   color: var(--sb-gold);
   font-weight: 700;
+}
+
+.install-icon {
+  vertical-align: -5px;
+}
+
+/* Already opened from the Home Screen: the instructions are no longer needed. */
+@media (display-mode: standalone) {
+  .install-guide,
+  .landing-install-link {
+    display: none;
+  }
 }
 
 .landing-footer {
@@ -4302,22 +4291,9 @@ dialog::backdrop {
 }
 
 @media (max-width: 760px) {
-  .landing-hero {
-    padding-block: 104px 56px;
-  }
-
-  .landing-hero-grid,
   .landing-study-shots,
-  .landing-start-grid {
+  .landing-install-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .landing-hero-grid {
-    gap: 40px;
-  }
-
-  .landing-hero .landing-shot {
-    justify-self: center;
   }
 
   .landing-study {

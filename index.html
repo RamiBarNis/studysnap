@@ -5,11 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>StudyBrain — שיעורי בית ושעות לימוד</title>
   <meta name="description" content="שיעורי הבית של הקורס ומועדי ההגשה ברשימה אחת, עם מעקב אישי אחרי ההתקדמות ושעות הלימוד." />
+  <meta name="theme-color" content="#061013" />
+  <meta name="apple-mobile-web-app-title" content="StudyBrain" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/icon-180.png" />
+  <meta property="og:title" content="StudyBrain" />
+  <meta property="og:description" content="שיעורי הבית, מועדי ההגשה ושעות הלימוד שלך במקום אחד." />
+  <meta property="og:image" content="https://studybrain-chi.vercel.app/assets/icon-512.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;500;700&amp;family=Heebo:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" />
   <link rel="stylesheet" href="css/styles.css?v=forest-2" />
-  <link rel="stylesheet" href="css/forest-theme.css?v=landing-1" />
+  <link rel="stylesheet" href="css/forest-theme.css?v=landing-2" />
   <script>
     /* Show the landing page at once to visitors, without a flash of the empty app. */
     try { if (!localStorage.getItem("studybrain-active-account")) document.documentElement.classList.add("signed-out"); }
@@ -366,6 +374,18 @@
         </section>
 
         <div class="files-sidebar">
+          <section class="card install-guide" aria-labelledby="install-title">
+            <div class="card-head"><h2 id="install-title">הוספה למסך הבית באייפון</h2></div>
+            <p class="card-sub">האתר ייפתח מסמל משלו, כמו אפליקציה.</p>
+            <ol class="install-steps">
+              <li>פותחים את האתר ב־<strong>Safari</strong>.</li>
+              <li>לוחצים על <svg class="install-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M8 10H6v11h12V10h-2"/></svg> <strong>שיתוף</strong>. אם הכפתור לא מופיע, לוחצים קודם על כפתור התפריט שליד שורת הכתובת ואז על <strong>שיתוף</strong>.</li>
+              <li>גוללים ובוחרים <strong>הוספה למסך הבית</strong>. אם מופיעה האפשרות לפתוח כיישום, משאירים אותה דלוקה.</li>
+              <li>לוחצים <strong>הוסף</strong>.</li>
+              <li>פותחים מהסמל החדש. בפעם הראשונה ייתכן שתצטרך להתחבר שוב, והנתונים שלך יופיעו כרגיל.</li>
+            </ol>
+          </section>
+
           <section class="card" id="sync-panel" dir="rtl" aria-labelledby="sync-title">
             <div class="card-head"><span data-icon="rotate-ccw"></span><h2 id="sync-title">סנכרון בין מכשירים</h2></div>
             <p class="card-sub">מטלות, קבצים, מבחנים ופומודורו — נשמרים ומסתנכרנים אוטומטית בכל המכשירים.</p>
@@ -472,42 +492,43 @@
   </div>
 
   <div id="login-gate" class="landing" dir="rtl">
-    <header class="landing-wrap landing-top">
-      <span class="landing-brand" dir="ltr">StudyBrain</span>
-      <button class="landing-text-login" type="button" data-google-login>התחברות</button>
-    </header>
     <main>
       <section class="landing-hero" aria-labelledby="login-title">
-        <div class="landing-wrap landing-hero-grid">
-          <div class="landing-intro">
-            <h1 id="login-title" tabindex="-1"><span>שיעורי הבית של הקורס.</span> <span>ההתקדמות שלך.</span></h1>
-            <p>המטלות ומועדי ההגשה מהלמדה מחכים לך ברשימה אחת. מסמנים מה סיימת, לומדים עם טיימר ורואים כמה שעות השקעת בכל מקצוע.</p>
-            <button class="google-button" type="button" id="sync-google" data-google-login><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.71a5.4 5.4 0 0 1 0-3.42V4.96H.96a9 9 0 0 0 0 8.08l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59A9 9 0 0 0 .96 4.96l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg><span>התחברות עם Google</span></button>
-            <p id="login-status" class="landing-status" role="status"></p>
+        <div class="landing-wrap landing-welcome">
+          <span class="landing-brand" dir="ltr">StudyBrain</span>
+          <h1 id="login-title" tabindex="-1">שלום, אורח</h1>
+          <p>התחבר כדי לראות את שיעורי הבית, לסמן מה סיימת ולספור את שעות הלימוד שלך.</p>
+          <button class="google-button" type="button" id="sync-google" data-google-login><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.71a5.4 5.4 0 0 1 0-3.42V4.96H.96a9 9 0 0 0 0 8.08l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59A9 9 0 0 0 .96 4.96l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg><span>התחברות עם Google</span></button>
+          <p id="login-status" class="landing-status" role="status"></p>
+          <a class="landing-install-link" href="#landing-install">איך מוסיפים למסך הבית באייפון</a>
+        </div>
+      </section>
+
+      <section id="landing-install" class="landing-install install-guide" aria-labelledby="landing-install-title">
+        <div class="landing-wrap landing-install-grid">
+          <div class="landing-section-text">
+            <h2 id="landing-install-title">StudyBrain במסך הבית של האייפון</h2>
+            <p>האתר נפתח מסמל משלו, כמו אפליקציה. לא צריך להוריד כלום.</p>
           </div>
-          <img class="landing-shot" src="assets/landing-tasks.jpg" width="804" height="1116" alt="רשימת מטלות לדוגמה: תרגיל אחד הושלם, ובשני סומנו שלוש שאלות מתוך חמש" />
+          <ol class="install-steps">
+              <li>פותחים את האתר ב־<strong>Safari</strong>.</li>
+              <li>לוחצים על <svg class="install-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M8 10H6v11h12V10h-2"/></svg> <strong>שיתוף</strong>. אם הכפתור לא מופיע, לוחצים קודם על כפתור התפריט שליד שורת הכתובת ואז על <strong>שיתוף</strong>.</li>
+              <li>גוללים ובוחרים <strong>הוספה למסך הבית</strong>. אם מופיעה האפשרות לפתוח כיישום, משאירים אותה דלוקה.</li>
+              <li>לוחצים <strong>הוסף</strong>.</li>
+              <li>פותחים את StudyBrain מהסמל החדש ומתחברים שם עם Google.</li>
+            </ol>
         </div>
       </section>
 
       <section class="landing-wrap landing-study" aria-labelledby="landing-study-title">
         <div class="landing-section-text">
-          <h2 id="landing-study-title">כל סשן לימוד נספר אצלך</h2>
-          <p>בוחרים מקצוע, מפעילים טיימר ולומדים. גם אם עצרת באמצע, אפשר לשמור את הדקות שלמדת. בסוף השבוע רואים לאן הלך הזמן.</p>
+          <h2 id="landing-study-title">מה מחכה לך בפנים</h2>
+          <p>המטלות ומועדי ההגשה מהלמדה ברשימה אחת, טיימר ללמידה וסיכום של השעות בכל מקצוע. הסימונים והשעות נשמרים בחשבון שלך.</p>
         </div>
         <div class="landing-study-shots">
+          <img class="landing-shot" src="assets/landing-tasks.jpg" width="804" height="1116" loading="lazy" alt="רשימת מטלות לדוגמה: תרגיל אחד הושלם, ובשני סומנו שלוש שאלות מתוך חמש" />
           <img class="landing-shot" src="assets/landing-focus.jpg" width="872" height="1064" loading="lazy" alt="טיימר מיקוד בחדו״א עם 28 דקות שנותרו" />
           <img class="landing-shot" src="assets/landing-hours.jpg" width="752" height="552" loading="lazy" alt="גרף לדוגמה של שעות הלימוד בכל יום בשבוע, מחולק לפי מקצוע" />
-        </div>
-      </section>
-
-      <section class="landing-start" aria-labelledby="landing-start-title">
-        <div class="landing-wrap landing-start-grid">
-          <h2 id="landing-start-title">איך מתחילים</h2>
-          <ol>
-            <li><strong>מתחברים עם Google.</strong> לא צריך להמציא סיסמה חדשה.</li>
-            <li><strong>בוחרים קורסים.</strong> שיעורי הבית שלהם מופיעים אצלך, עם קישור ישיר ללמדה.</li>
-            <li><strong>מסמנים ולומדים.</strong> הכול נשמר בחשבון שלך ומסתנכרן בין הטלפון למחשב.</li>
-          </ol>
         </div>
       </section>
     </main>
@@ -546,8 +567,8 @@
 
   <dialog id="course-picker-dialog" class="course-sheet" dir="rtl" aria-labelledby="course-picker-title">
     <form method="dialog">
-      <h2 id="course-picker-title">אילו קורסים אתה לומד?</h2>
-      <p class="card-sub">שיעורי הבית של הקורסים המסומנים יופיעו אצלך. אפשר לשנות את הבחירה בכל עת.</p>
+      <h2 id="course-picker-title">קורסים שמופיעים אצלך</h2>
+      <p class="card-sub">כל הקורסים מופיעים כברירת מחדל. הסר סימון מקורס שאתה לא לומד.</p>
       <div id="course-picker-list" class="course-picker-list"></div>
       <div class="exam-actions"><button class="btn btn-primary" type="submit">שמירה</button></div>
     </form>
@@ -614,6 +635,6 @@
   <script src="js/app.js?v=shared-1"></script>
   <script src="js/library.js?v=auto-sync-4"></script>
   <script src="js/workspace.js?v=obsidian-1"></script>
-  <script type="module" src="js/sync.js?v=landing-1"></script>
+  <script type="module" src="js/sync.js?v=landing-2"></script>
 </body>
 </html>

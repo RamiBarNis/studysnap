@@ -59,8 +59,8 @@ The private workspace payload is currently limited to 4 MB, and files to 25 MB e
 `studybrain_assignments` holds one homework list for every signed-in student. Each
 student's marks, checklist, archive and study sessions stay in their own private
 workspace. Tasks link to a row through `sharedId`; `js/shared-homework.js` holds the
-rules and `src/catalog.mjs` the screens. Students choose their courses, get a link to
-Lamda, and do not receive homework that was due before they joined.
+rules and `src/catalog.mjs` the screens. Students get every course by
+default (they can hide one from the home page), a link to Lamda, and do not receive homework that was due before they joined.
 
 Only users in `studybrain_admins` can publish; the database enforces this. In the
 Files tab the publisher selects a Lamda scan JSON, reviews it and publishes. PDFs and

@@ -22,3 +22,6 @@ depth, subdued contrast. No heart, organs, UI, cards, text, people or watermark.
 ## landing-tasks.jpg, landing-focus.jpg, landing-hours.jpg
 Screenshots of the real interface with invented sample tasks and sessions, used on the
 landing page. No student data appears in them.
+
+## icon-180.png, icon-192.png, icon-512.png
+Home Screen icons: heart.png on a dark green background. iOS needs an opaque image.

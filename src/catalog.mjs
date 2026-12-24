@@ -2,6 +2,8 @@
 // student's tasks, and gives the publisher a preview before anything becomes public.
 const PREFS_KEY = 'studybrain-shared-prefs';
 const REFRESH_MS = 5 * 60 * 1000;
+// New students start with these, so every subject is ready before its first assignment.
+const DEFAULT_COURSES = ['אלגברה לינארית', 'חדו״א 1', 'קומבינטוריקה', 'פיזיקה 1', 'מבוא להנדסת תוכנה ומחשבים'];
 const COLUMNS = 'id,course,title,due_date,due_text,url,instructions,exercises,withdrawn';
 const $ = id => document.getElementById(id);
 const today = () => new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Jerusalem'}).format(new Date());
@@ -56,8 +58,12 @@ export function createCatalog({client, storage, currentUser}) {
       $('choose-courses').hidden = !courses().length;
       if (admin) renderPublished();
       const choice = prefs();
-      if (!choice.joined) { choice.joined = today(); savePrefs(choice); }
-      if (!choice.chosen) { if (courses().length) openPicker(); return; }
+      if (!choice.joined) {
+        const own = JSON.parse(storage.getItem('studybrain-courses') || '[]');
+        storage.setItem('studybrain-courses', JSON.stringify([...new Set([...own, ...DEFAULT_COURSES])]));
+        savePrefs({...choice, joined: today()});
+        await window.StudyBrainFiles.render();
+      }
       await applyRows(account);
     } catch (_) {
       // Tasks already on this device stay usable. The next refresh tries again.
@@ -120,11 +126,10 @@ export function createCatalog({client, storage, currentUser}) {
     dialog.showModal();
   }
   $('choose-courses').addEventListener('click', openPicker);
-  // Closing the dialog in any way keeps what is marked, so nobody is left without homework.
   $('course-picker-dialog').addEventListener('close', () => {
     const choice = prefs(), hidden = {...choice.hidden};
     $('course-picker-list').querySelectorAll('input').forEach(input => { hidden[input.value] = !input.checked; });
-    savePrefs({...choice, hidden, chosen: true});
+    savePrefs({...choice, hidden});
     refresh();
   });
 

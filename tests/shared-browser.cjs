@@ -3,7 +3,7 @@
 const {chromium}=require('playwright');const assert=require('node:assert/strict');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const DIST=path.resolve(__dirname,'../dist');
-const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp'};
+const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.webmanifest':'application/manifest+json'};
 const server=http.createServer((q,r)=>{const f=path.join(DIST,decodeURIComponent(new URL(q.url,'http://x').pathname).replace(/\/$/,'/index.html'));
   if(!f.startsWith(DIST)||!fs.existsSync(f)){r.writeHead(404).end();return;}r.writeHead(200,{'content-type':types[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(r);});
 const uid=n=>'00000000-0000-4000-8000-00000000000'+n;
@@ -47,10 +47,10 @@ async function attach(context,db){
 }
 const errors=[];
 async function open(browser,db,url,viewport){const c=await browser.newContext(viewport?{viewport}:{});c.setDefaultTimeout(12000);await attach(c,db);const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto(url);return p;}
-async function login(p,n,{pick=true}={}){await p.locator('#login-gate').waitFor();await p.locator('#login-gate summary').click();await p.fill('#sync-email','u'+n+'@test.invalid');await p.fill('#sync-password','x');await p.click('#sync-auth button');
-  await p.waitForFunction(()=>window.StudyBrainStorage?.owner&&document.querySelector('#sync-status').textContent.startsWith('מסונכרן'));
-  if(pick){await p.locator('#course-picker-dialog').waitFor();await p.click('#course-picker-dialog button');}}
-const tasks=p=>p.evaluate(()=>window.StudyBrainTasks.snapshot());
+async function login(p,n){await p.locator('#login-gate').waitFor();await p.locator('#login-gate summary').click();await p.fill('#sync-email','u'+n+'@test.invalid');await p.fill('#sync-password','x');await p.click('#sync-auth button');
+  await p.waitForFunction(()=>window.StudyBrainStorage?.owner&&document.querySelector('#sync-status').textContent.startsWith('מסונכרן'));}
+// The sign-in page shows before the app scripts load, so wait for them after a reload.
+const tasks=async p=>(await p.waitForFunction(()=>window.StudyBrainTasks?.snapshot())).jsonValue();
 const until=async(p,fn,arg)=>p.waitForFunction(fn,arg,{timeout:12000});
 const settle=(p,db,n,test)=>(async()=>{for(let i=0;i<100;i++){if(db.workspaces[uid(n)]&&test(db.workspaces[uid(n)].payload))return;await p.waitForTimeout(100);}throw Error('not saved for user '+n);})();
 const row=(n,over={})=>({id:'lamda:assign:'+n,course:'אלגברה',title:'תרגיל '+n,due_date:day(5),due_text:'מועד '+n,url:LAMDA+n,instructions:'הנחיות',exercises:[1,2,3].map(i=>({id:'x:תרגיל '+i,label:'תרגיל '+i})),withdrawn:false,...over});
@@ -61,7 +61,7 @@ async function publishing(browser,url){
     {id:'moodle-1',title:'שם ישן',subject:'אלגברה',due:day(2),source:LAMDA+1,subtasks:[{label:'תרגיל 1',done:true},{label:'תרגיל 2',done:false}]},
     {id:'moodle-2',title:'הוגשה',subject:'אלגברה',due:day(-3),source:LAMDA+2,subtasks:[]}],
     focus:{__control:5,'moodle-1':{remaining:600000,endAt:null,duration:3000000}},sessions:[{id:'moodle-1:9',completedAt:Date.now(),duration:1500000,subject:'אלגברה'}]}};
-  const a=await open(browser,db,url);await login(a,1,{pick:false});
+  const a=await open(browser,db,url);await login(a,1);
   await settle(a,db,1,p=>p.version===3);
   await a.click('#tab-files');await a.locator('#publish-panel').waitFor();
   const scan={assignments:[
@@ -72,7 +72,8 @@ async function publishing(browser,url){
   await a.locator('#publish-preview').waitFor();assert.equal(db.rows.size,0);
   assert.equal(await a.locator('.publish-item textarea').nth(1).inputValue(),'תרגיל 1\nתרגיל 2');
   fs.mkdirSync('output/shared',{recursive:true});await a.locator('#publish-panel').screenshot({path:'output/shared/publish.png'});
-  await a.click('#publish-confirm');await a.locator('#course-picker-dialog').waitFor();await a.click('#course-picker-dialog button');
+  await a.click('#publish-confirm');
+  await until(a,()=>window.StudyBrainTasks.snapshot().some(t=>t.sharedId));
   assert.equal(db.rows.size,1);assert.doesNotMatch(JSON.stringify([...db.rows.values()]),/private\.pdf|submitted|הוגש/);
   await until(a,()=>window.StudyBrainTasks.snapshot().some(t=>t.sharedId));
   const mine=await tasks(a);assert.equal(mine.length,2);
@@ -101,7 +102,11 @@ async function students(browser,url){
   let destination='';await visitor.route(/\/auth\/v1\/authorize/,r=>{destination=r.request().url();return r.fulfill({body:'google'});});
   await visitor.click('#sync-google');await visitor.waitForURL(/authorize/);assert.match(destination,/provider=google/);await visitor.context().close();
 
-  await login(b,2,{pick:false});await b.locator('#course-picker-dialog').waitFor();await b.screenshot({path:'output/shared/picker-mobile.png'});
+  assert.match(await b.textContent('#login-title'),/שלום, אורח/);assert.ok(await b.locator('#sync-google').evaluate(e=>e.getBoundingClientRect().bottom<innerHeight));
+  await login(b,2);await until(b,()=>window.StudyBrainTasks.snapshot().length===3);assert.equal(await b.locator('dialog[open]').count(),0);
+  assert.equal(await b.evaluate(()=>JSON.parse(window.StudyBrainStorage.getItem('studybrain-courses')).length),5);
+  await b.click('#tab-files');await b.locator('#install-title').waitFor();await b.waitForTimeout(500);assert.ok(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await b.screenshot({path:'output/shared/files-mobile.png',fullPage:true});
+  await b.click('#tab-home');await b.click('#choose-courses');await b.locator('#course-picker-dialog').waitFor();await b.screenshot({path:'output/shared/picker-mobile.png'});
   await b.locator('#course-picker-dialog input[value="פיזיקה"]').uncheck();await b.click('#course-picker-dialog button');await login(c,3);
   await until(b,()=>window.StudyBrainTasks.snapshot().length===2);await until(c,()=>window.StudyBrainTasks.snapshot().length===3);
   await b.click('#tab-tasks');await b.locator('[data-exercise-task="lamda:assign:1"]').nth(0).click();
@@ -117,7 +122,7 @@ async function students(browser,url){
   db.down=true;await b.reload();await until(b,()=>document.querySelector('#sync-status').textContent.startsWith('מסונכרן'));assert.equal((await tasks(b)).length,2);db.down=false;
   console.log('PASS deadline change keeps marks; catalogue outage keeps tasks');
   // Second device for student 2, marking a different exercise while the first is offline.
-  const b2=await open(browser,db,url);await login(b2,2,{pick:false});await until(b2,()=>window.StudyBrainTasks.snapshot().length===2);
+  const b2=await open(browser,db,url);await login(b2,2);await until(b2,()=>window.StudyBrainTasks.snapshot().length===2);
   await b.context().setOffline(true);await b.click('#tab-tasks');await b.locator('[data-exercise-task="lamda:assign:1"]').nth(1).click();
   await b2.click('#tab-tasks');await b2.locator('[data-exercise-task="lamda:assign:1"]').nth(2).click();
   await settle(b2,db,2,p=>p.tasks[0].subtasks[2].done);await b.context().setOffline(false);
@@ -133,7 +138,7 @@ async function fixes(browser,url){
     {id:'a',title:'A',subject:'X',due:day(5),subtasks:[{label:'1'},{label:'2'}]},{id:'b',title:'B',subject:'X',due:day(-3),subtasks:[]},
     {id:'c',title:'C',subject:'X',due:day(5),subtasks:[{label:'1',done:true},{label:'2',done:true},{label:'3'}]},{id:'d',title:'D',subject:'X',due:day(5),description:'תרגילים 1-3',subtasks:[]},
     {id:'e',title:'E',subject:'X',due:day(-3),completed:true,subtasks:[]}]}};
-  const p=await open(browser,db,url);await login(p,2,{pick:false});await until(p,()=>window.StudyBrainTasks.snapshot().find(t=>t.id==='d')?.subtasks.length===3);
+  const p=await open(browser,db,url);await login(p,2);await until(p,()=>window.StudyBrainTasks.snapshot().find(t=>t.id==='d')?.subtasks.length===3);
   await p.click('#tab-tasks');const get=async id=>(await tasks(p)).find(t=>t.id===id);
   assert.equal(await p.locator('#task-list [data-id=b]').count(),1);assert.equal(await p.locator('#task-list [data-id=e]').count(),0);assert.match(await p.textContent('#heart-left'),/^4 /);
   await p.click('#task-list [data-cycle-status=c]');await p.locator('#task-completion-dialog').waitFor();await p.click('#task-completion-dialog [value=cancel]');
