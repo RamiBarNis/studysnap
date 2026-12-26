@@ -6,7 +6,6 @@
   var MAX_CLOCK_SKEW = 10 * 60 * 1000;
   var REMOTE_SYNCED_GRACE = 5000;
   var STANDALONE_ID = "studybrain:standalone-pomodoro";
-  var DEFAULT_SUBJECTS = ["קומבינטוריקה", "מבוא להנדסת תוכנה"];
   var SUBJECT_COLORS = ["#38b896","#e8c252","#4cc3d9","#e08256","#7ec868","#b589d6"];
   function normalizeSubject(value) { return typeof value === "string" ? value.trim().slice(0, 200) : ""; }
   function collectSubjectChoices(courseNames) {
@@ -19,7 +18,6 @@
       list.push(normalized);
     }
     (Array.isArray(courseNames) ? courseNames : []).forEach(add);
-    DEFAULT_SUBJECTS.forEach(add);
     return list.sort(function (a, b) { return a.localeCompare(b, "he"); });
   }
   function subjectColor(subject) {
@@ -74,8 +72,15 @@
         }
       });
     } catch (_) { /* A damaged timer must not prevent opening tasks. */ }
+    // Highest stamp not written with an unconfirmed clock; see rebase.
+    var controlFloor = control, unsyncedChange = false;
     function save(changed) {
-      if(changed) control = Math.max(now(), control + 1);
+      // A stamp far in the future is left over from an old clock bug; do not build on it.
+      if(changed) control = control > now() + MAX_CLOCK_SKEW ? now() : Math.max(now(), control + 1);
+      if(changed) {
+        unsyncedChange = !isClockSynced();
+        if(!unsyncedChange) controlFloor = control;
+      }
       try { storage.setItem(key, JSON.stringify(Object.assign({}, records, {__sessions:sessions,__control:control}))); return true; }
       catch (_) { return false; }
     }
@@ -109,9 +114,29 @@
       });
       return changed;
     }
+    // The clock just moved by delta. Move timers this device started before it knew the
+    // server time by the same amount, so their remaining time does not jump, and restamp
+    // changes made with the wrong clock so other devices order them correctly.
+    function rebase(delta) {
+      var changed = false;
+      Object.keys(records).forEach(function (id) {
+        var r = records[id];
+        if (r.endAt === null || r.clockSynced || (r.owner && r.owner !== deviceId)) return;
+        r.endAt += delta;
+        r.clockSynced = true;
+        changed = true;
+      });
+      if (changed || unsyncedChange) {
+        if (unsyncedChange) control = controlFloor;
+        save(true);
+      }
+      return changed;
+    }
     return {
       get: get,
       flush: flush,
+      rebase: rebase,
+      used: function(id){var r=records[id];return !!r && (r.endAt !== null || r.remaining !== r.duration);},
       duration: function(id){get(id);return records[id].duration;},
       subject: function(id){get(id);return records[id].subject || "";},
       setDuration: function(id,minutes){
@@ -136,6 +161,19 @@
         return save(true);
       },
       pause: function (id) { var current=get(id);records[id].remaining=current.remaining;records[id].endAt=null;return save(true); },
+      elapsed: function (id) { var current=get(id);return records[id].duration-current.remaining; },
+      // Save the minutes actually studied. While running, the session keeps the ID its full
+      // completion would have had, so another device finishing it cannot count it twice.
+      finish: function (id) {
+        var current=get(id), r=records[id], elapsed=r.duration-current.remaining;
+        if (current.remaining === 0 || elapsed < 60000) return false;
+        var sessionId=id+":"+(r.endAt === null ? "partial:"+now() : r.endAt);
+        if (!sessionIds.has(sessionId)) {
+          sessionIds.add(sessionId);
+          sessions.push({id:sessionId,completedAt:now(),duration:elapsed,subject:r.subject || ""});
+        }
+        r.remaining=r.duration;r.endAt=null;return save(true);
+      },
       reset: function (id) { get(id);records[id].remaining=records[id].duration;records[id].endAt=null;return save(true); },
       runningId: function () { return Object.keys(records).find(function (id) { return get(id).running; }); }
     };
@@ -146,7 +184,6 @@
       duration: DURATION,
       maxClockSkew: MAX_CLOCK_SKEW,
       remoteSyncedGrace: REMOTE_SYNCED_GRACE,
-      defaultSubjects: DEFAULT_SUBJECTS.slice(),
       collectSubjectChoices: collectSubjectChoices
     };
     return;
@@ -163,9 +200,28 @@
   } catch (_) {
     deviceId = "dev-" + Date.now() + "-" + Math.random().toString(36).slice(2);
   }
-  var clockOffset = 0;
+  var OFFSET_KEY = "studybrain-clock-offset";
+  // Start from the last measured offset, so a reload does not shift a running timer.
+  function savedOffset() {
+    try {
+      var raw = root.localStorage.getItem(OFFSET_KEY), value = Number(raw);
+      return raw && Number.isFinite(value) && Math.abs(value) <= MAX_CLOCK_SKEW ? value : null;
+    } catch (_) { return null; }
+  }
+  var clockOffset = savedOffset() || 0;
   var clockSynced = false;
   function syncedNow() { return Date.now() + clockOffset; }
+  function moveClock(offset) {
+    var delta = offset - clockOffset;
+    clockOffset = offset;
+    clockSynced = true;
+    return clock.rebase(delta);
+  }
+  // All tabs must run on one clock: a tab that is ahead would end a timer started in this one.
+  function adoptSavedOffset() {
+    var offset = savedOffset();
+    return offset !== null && offset !== clockOffset && moveClock(offset);
+  }
   var clockOptions = { deviceId: deviceId, clockSynced: function () { return clockSynced; } };
   var clock = createClock(storage, syncedNow, clockOptions), mounts = [], baseTitle = document.title;
   var homeHoursScope = "day";
@@ -220,6 +276,10 @@
       value.remaining < duration ? "הטיימר מושהה" :
       mounted.id === STANDALONE_ID ? "" : minutes + " דקות למטלה הזאת, בקצב שלך";
     if (status.textContent !== message) status.textContent = message;
+    var finishBtn = el.querySelector(".task-timer-finish");
+    finishBtn.hidden = value.remaining === 0 || value.remaining === duration;
+    finishBtn.disabled = duration - value.remaining < 60000;
+    finishBtn.title = finishBtn.disabled ? "אפשר לשמור אחרי דקה אחת לפחות" : "";
     el.querySelector(".task-timer-toggle").textContent = mounted.id === STANDALONE_ID ? (value.running ? "השהיה" : value.remaining === 0 ? "התחל מחדש" : value.remaining < duration ? "המשך" : "התחל") : value.running ? "השהיה" : value.remaining === 0 ? "התחל מחדש · " + minutes + " דקות" : value.remaining < duration ? "המשך" : "התחל · " + minutes + " דקות";
     el.querySelectorAll(".focus-subject-option").forEach(function(button){
       button.disabled = !!subjectInput && subjectInput.disabled;
@@ -446,10 +506,12 @@
 
   var timer = root.StudyBrainTimer = {
     setClockOffset: function(offsetMs){
-      if (typeof offsetMs !== "number" || !Number.isFinite(offsetMs)) return;
-      clockOffset = offsetMs;
-      clockSynced = true;
+      if (typeof offsetMs !== "number" || !Number.isFinite(offsetMs) || Math.abs(offsetMs) > MAX_CLOCK_SKEW) return;
+      // Before the timers move, so another tab never reads them against the old clock.
+      try { root.localStorage.setItem(OFFSET_KEY, String(offsetMs)); } catch (_) { /* Measured again on the next load. */ }
+      var moved = moveClock(offsetMs);
       render();
+      if (moved) notifyUrgent();
     },
     flush: function(){
       var completed = clock.flush();
@@ -458,6 +520,7 @@
     },
     reload: function(){
       clock=createClock(storage, syncedNow, clockOptions);statsSignature="";
+      adoptSavedOffset();
       var finalized = clock.flush();
       mounts.forEach(function(mounted){
         var durationInput=mounted.el.querySelector(".focus-minutes");
@@ -473,9 +536,12 @@
       render();
       return finalized;
     },
+    now: syncedNow,
     standaloneId: STANDALONE_ID,
     openStandalone: openStandalone,
     runningId: function(){return clock.runningId();},
+    // Tasks with a used timer must not be removed when the shared list changes.
+    usedIds: function(ids){return ids.filter(function(id){return clock.used(id);});},
     remainingLabel: function () {
       var id = clock.runningId();
       return id ? format(clock.get(id).remaining) : "";
@@ -488,7 +554,7 @@
       mounts = mounts.filter(function(mount){return mount.el !== el && document.contains(mount.el);});
       mounts.push({el: el, id: id, duration: clock.duration(id)});
       el.innerHTML = '<label class="timer-duration">משך הסשן בדקות <input class="form-input focus-minutes" type="number" required min="1" max="180" step="1" value="' + clock.duration(id)/60000 + '"></label>' + (id === STANDALONE_ID ? "" : '<div class="task-timer-heading">זמן מיקוד למטלה</div>') +
-        '<div class="hourglass-stage" aria-hidden="true"><div class="hourglass"><div class="hourglass-turn"><i class="glass-cap"></i><div class="glass-bulbs"><i class="glass-top"></i><i class="glass-bottom"></i><i class="sand-stream"></i></div><i class="glass-cap"></i></div></div></div><div class="task-timer-time" role="timer" aria-live="off" dir="ltr">50:00</div><p class="task-timer-status" aria-live="polite"></p><div class="task-timer-controls"><button type="button" class="btn btn-primary task-timer-toggle">התחל · 50 דקות</button><button type="button" class="btn btn-ghost task-timer-reset">איפוס</button></div><p class="task-timer-storage" role="status"></p>';
+        '<div class="hourglass-stage" aria-hidden="true"><div class="hourglass"><div class="hourglass-turn"><i class="glass-cap"></i><div class="glass-bulbs"><i class="glass-top"></i><i class="glass-bottom"></i><i class="sand-stream"></i></div><i class="glass-cap"></i></div></div></div><div class="task-timer-time" role="timer" aria-live="off" dir="ltr">50:00</div><p class="task-timer-status" aria-live="polite"></p><div class="task-timer-controls"><button type="button" class="btn btn-primary task-timer-toggle">התחל · 50 דקות</button><button type="button" class="btn btn-ghost task-timer-finish" hidden>סיום ושמירה</button><button type="button" class="btn btn-ghost task-timer-reset">איפוס</button></div><p class="task-timer-storage" role="status"></p>';
       if (id === STANDALONE_ID) {
         var subjectLabel = document.createElement("label");
         subjectLabel.className = "focus-subject-label";
@@ -583,6 +649,7 @@
       var turn = el.querySelector(".hourglass-turn");
       if (turn) turn.addEventListener("animationend", function () { turn.classList.remove("turning"); });
       el.querySelector(".task-timer-toggle").addEventListener("click", function () {
+        adoptSavedOffset();
         var input = el.querySelector(".focus-minutes");
         if (!input.checkValidity()) {input.reportValidity();return;}
         if (!clock.get(id).running && Number(input.value)*60000 !== clock.duration(id)) clock.setDuration(id,Number(input.value));
@@ -606,6 +673,10 @@
         }
         if (turn && !root.matchMedia("(prefers-reduced-motion: reduce)").matches) turn.classList.add("turning");
         update(clock.start(id, selectedSubject));
+      });
+      el.querySelector(".task-timer-finish").addEventListener("click", function () {
+        update(clock.finish(id));
+        el.querySelector(".task-timer-toggle").focus();
       });
       el.querySelector(".task-timer-reset").addEventListener("click", function () { update(clock.reset(id)); });
       renderSubjectChoices();
@@ -634,7 +705,10 @@
       renderStats();
     });
   });
-  root.addEventListener("storage",function(event){if(event.key==="studybrain-focus-v1") timer.reload();});
+  root.addEventListener("storage",function(event){
+    if(event.key==="studybrain-focus-v1") timer.reload();
+    if(event.key===OFFSET_KEY && adoptSavedOffset()) notifyUrgent();
+  });
   setInterval(render, 250);
   document.addEventListener("visibilitychange", render);
 })(typeof window !== "undefined" ? window : this);

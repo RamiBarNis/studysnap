@@ -3,7 +3,7 @@
   'use strict';
   var owner = '';
   try {owner = localStorage.getItem('studybrain-active-account') || '';} catch (_) {}
-  var keys = ['studysnap-tasks','studybrain-focus-v1','studybrain-exams','studybrain-courses'];
+  var keys = ['studysnap-tasks','studybrain-focus-v1','studybrain-exams','studybrain-courses','studybrain-shared-prefs'];
   function key(name) {return owner && keys.includes(name) ? 'studybrain-account:'+owner+':'+name : name;}
   window.StudyBrainStorage = {
     owner:owner, keys:keys,

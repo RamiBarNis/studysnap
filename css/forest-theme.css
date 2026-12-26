@@ -4096,3 +4096,299 @@ dialog::backdrop {
     --sb-ink-soft: #d2e6e0;
   }
 }
+
+/* ==================== SIGN-IN & SHARED HOMEWORK ==================== */
+.landing {
+  display: none;
+}
+
+.signed-out .landing {
+  display: block;
+  min-height: 100dvh;
+  background: var(--sb-forest-base);
+  color: var(--sb-ink);
+}
+
+.signed-out #view-app {
+  display: none;
+}
+
+.landing-wrap {
+  width: min(1080px, 100% - 40px);
+  margin-inline: auto;
+}
+
+.landing-brand {
+  font-family: var(--sb-font-display);
+  font-size: 1.4rem;
+}
+
+.landing-hero {
+  display: grid;
+  align-items: center;
+  min-height: 100svh;
+  padding-block: 48px;
+  background: linear-gradient(rgba(6, 16, 19, 0.5), rgba(6, 16, 19, 0.7) 60%, var(--sb-forest-base)), url("../assets/wild-forest.jpg") center / cover;
+}
+
+.landing-welcome {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+
+.landing h1,
+.landing h2 {
+  margin: 0;
+  font-family: var(--sb-font-display);
+  font-weight: 500;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.landing h1 {
+  margin-top: 40px;
+  font-size: clamp(3rem, 8vw, 5rem);
+  outline: none;
+}
+
+.landing h2 {
+  font-size: clamp(1.8rem, 3.4vw, 2.6rem);
+}
+
+.landing-welcome > p:not(.landing-status),
+.landing-section-text p {
+  max-width: 34em;
+  margin: 20px 0 0;
+  font-size: 1.125rem;
+  line-height: 1.7;
+}
+
+.google-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  margin-top: 32px;
+  padding-inline: 24px;
+  background: #fff;
+  color: #1f1f1f;
+  border: 0;
+  border-radius: 10px;
+  font: 600 1.05rem var(--sb-font-sans);
+  cursor: pointer;
+}
+
+.google-button:hover {
+  background: #e9f3f0;
+}
+
+.google-button[hidden] {
+  display: none;
+}
+
+.landing button:focus-visible,
+.landing a:focus-visible,
+.landing summary:focus-visible {
+  outline: 3px solid var(--sb-ring-focus);
+  outline-offset: 3px;
+}
+
+.landing-status {
+  min-height: 1.7em;
+  margin: 12px 0 0;
+}
+
+.landing-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+}
+
+.landing-study {
+  padding-block: 88px;
+}
+
+.landing-study-shots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 32px;
+  margin-top: 48px;
+}
+
+.landing-install-link {
+  padding-block: 12px;
+  color: var(--sb-ink);
+  text-underline-offset: 4px;
+}
+
+.landing-install {
+  padding-block: 72px;
+  background: #0e2a2b;
+}
+
+.landing-install-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 40px;
+}
+
+.install-steps {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding-inline-start: 1.5em;
+  line-height: 1.6;
+}
+
+.landing .install-steps {
+  gap: 20px;
+  font-size: 1.125rem;
+}
+
+.install-steps li::marker {
+  color: var(--sb-gold);
+  font-weight: 700;
+}
+
+.install-icon {
+  vertical-align: -5px;
+}
+
+/* Already opened from the Home Screen: the instructions are no longer needed. */
+@media (display-mode: standalone) {
+  .install-guide,
+  .landing-install-link {
+    display: none;
+  }
+}
+
+.landing-footer {
+  padding-block: 40px;
+  color: var(--sb-ink-soft);
+  font-size: 0.95rem;
+}
+
+.landing-footer p {
+  max-width: 60em;
+  margin: 0 0 8px;
+}
+
+.landing-footer a {
+  color: var(--sb-teal-soft-text);
+}
+
+.landing-footer summary {
+  width: fit-content;
+  padding-block: 12px;
+  cursor: pointer;
+}
+
+.landing-footer form {
+  max-width: 360px;
+}
+
+@media (max-width: 760px) {
+  .landing-study-shots,
+  .landing-install-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .landing-study {
+    padding-block: 64px;
+  }
+
+  .google-button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+#sync-auth {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.course-picker-list {
+  display: grid;
+  margin-block: 14px;
+}
+
+.course-picker-option,
+.publish-item-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.course-picker-option input,
+.publish-item-head input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--sb-teal-bright);
+}
+
+.publish-item {
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--sb-hairline-strong);
+  border-radius: var(--sb-radius-sm);
+}
+
+.publish-item .form-label {
+  display: block;
+  margin-top: 10px;
+}
+
+.publish-item-head strong,
+.publish-existing span,
+.shared-pending strong {
+  overflow-wrap: anywhere;
+}
+
+.publish-existing {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.publish-existing-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 8px;
+}
+
+#publish-panel summary {
+  padding-block: 10px;
+  cursor: pointer;
+}
+
+.shared-pending {
+  margin-block: 14px;
+  padding: 14px;
+  border: 1px solid var(--sb-gold);
+  border-radius: var(--sb-radius-sm);
+}
+
+.shared-pending[hidden] {
+  display: none;
+}
+
+.shared-pending h2 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+}
+
+.shared-pending .btn {
+  height: auto;
+  white-space: normal;
+}

@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { mergeWorkspace, same } from './sync-merge.mjs';
+import { createCatalog } from './catalog.mjs';
+import { measureClockOffset } from './clock-offset.mjs';
 const URL = 'https://wdhunahyjtlkizhnkqpv.supabase.co';
 const KEY = 'sb_publishable_eZx9c9SkaCwqWcbPBUsQNg_5tcPsxWg';
 const MAX_KEEPALIVE_BYTES = 50000;
@@ -28,6 +30,7 @@ function status(message) {
   if (primaryStatus.textContent === message) return;
   primaryStatus.textContent = message;
   detailStatus.textContent = message;
+  $('login-status').textContent = message;
 }
 const check = result => { if(result.error) throw result.error; return result.data; };
 const read = (key, fallback) => JSON.parse(storage.getItem(key) || JSON.stringify(fallback));
@@ -48,19 +51,12 @@ async function syncClockOffset(force = false) {
   try {
     const start = Date.now();
     const res = await fetch(location.pathname || '/', { method: 'HEAD', cache: 'no-store' });
-    const end = Date.now();
-    const rtt = end - start;
-    if (rtt > 5000) return;
-    const dateHeader = res.headers.get('date');
-    if (!dateHeader) return;
-    const serverMs = Date.parse(dateHeader);
-    if (!Number.isFinite(serverMs)) return;
-    const ageSec = Number.parseInt(res.headers.get('age') || '0', 10);
-    const adjustedServerMs = serverMs + (Number.isFinite(ageSec) && ageSec > 0 ? ageSec * 1000 : 0);
-    const localMid = start + rtt / 2;
-    window.StudyBrainTimer?.setClockOffset?.(Math.round(adjustedServerMs - localMid));
-  } catch (_) { /* Offline or server clock unavailable; local clock remains active. */ }
+    const offset = measureClockOffset(res.headers, start, Date.now());
+    if (offset !== null) window.StudyBrainTimer?.setClockOffset?.(offset);
+    else lastClockSyncAt = 0;
+  } catch (_) { lastClockSyncAt = 0; /* Offline or server clock unavailable; try again at the next chance. */ }
 }
+const serverNow = () => window.StudyBrainTimer?.now?.() ?? Date.now();
 function readLocalNonFileState() {
   const rawFocus = read('studybrain-focus-v1', {});
   const saved = rawFocus && typeof rawFocus === 'object' && !Array.isArray(rawFocus) ? rawFocus : {};
@@ -71,6 +67,7 @@ function readLocalNonFileState() {
   const courses = read('studybrain-courses', []);
   return {
     tasks, focus, sessions,
+    prefs: window.StudyBrainBackup.parsePrefs(read('studybrain-shared-prefs', {})),
     exams: Array.isArray(exams) ? exams : [],
     courses: Array.isArray(courses) ? courses : []
   };
@@ -88,18 +85,18 @@ async function capture() {
     course:file.course || '', created:file.created, type:file.blob.type || 'application/octet-stream',
     bucket:'studybrain-files', path:user.id+'/'+await digest(file)});
   const local = readLocalNonFileState();
-  return {data:{version:2, ...local, files}, blobs};
+  return {data:{version:3, ...local, files}, blobs};
 }
 function normalize(payload) {
-  if(!payload) return {version:2,tasks:[],files:[],focus:{},sessions:[],exams:[],courses:[]};
-  if(payload.version && payload.version !== 2) throw Error('גרסת הנתונים בענן אינה נתמכת. רענן את האתר.');
+  if(!payload) return {version:3,prefs:{},tasks:[],files:[],focus:{},sessions:[],exams:[],courses:[]};
+  if(payload.version && ![2,3].includes(payload.version)) throw Error('גרסת הנתונים בענן אינה נתמכת. רענן את האתר.');
   const rawFocus = payload.focus && typeof payload.focus === 'object' && !Array.isArray(payload.focus) ? payload.focus : {};
   const {__sessions: focusSessions, ...focus} = rawFocus;
   const sessions = [
     ...(Array.isArray(payload.sessions) ? payload.sessions : []),
     ...(Array.isArray(focusSessions) ? focusSessions : [])
   ];
-  return {...normalize(null), ...payload, focus, sessions,
+  return {...normalize(null), ...payload, version:3, prefs:window.StudyBrainBackup.parsePrefs(payload.prefs), focus, sessions,
     exams:Array.isArray(payload.exams) ? payload.exams : [],
     courses:Array.isArray(payload.courses) ? payload.courses : [],
     tasks:window.StudyBrainBackup.parse(payload),
@@ -173,6 +170,7 @@ async function apply(merged, previous, downloaded, account) {
     }
     if(!same(merged.exams,previous.data.exams)) window.StudyBrainWorkspace.replaceFromCloud(merged.exams);
     if(!same(merged.courses,previous.data.courses)) storage.setItem('studybrain-courses',JSON.stringify(merged.courses));
+    if(!same(merged.prefs,previous.data.prefs)) storage.setItem('studybrain-shared-prefs',JSON.stringify(merged.prefs));
     if(filesChanged || !same(merged.courses,previous.data.courses)) await window.StudyBrainFiles.render();
     if(filesChanged) window.dispatchEvent(new Event('studybrain-files-synced'));
     return timerMutated;
@@ -206,12 +204,19 @@ async function cycle() {
   const account=user.id;
   for(let attempt=0;attempt<5;attempt++) {
     assertCurrent(account);
-    const base=JSON.parse(localStorage.getItem(baselineKey) || 'null');
+    const savedBase=JSON.parse(localStorage.getItem(baselineKey) || 'null');
+    const base=savedBase && normalize(savedBase);
     const snapshot=await capture();
-    const record=check(await client.from('studybrain_workspace').select('revision,payload').eq('user_id',account).maybeSingle());
+    // Most checks find nothing new, so download the workspace only when it changed.
+    const latest=check(await client.from('studybrain_workspace').select('revision').eq('user_id',account).maybeSingle());
+    const known=latest && lastCommitted && latest.revision===lastRevision;
+    const record=known ? {revision:lastRevision,payload:lastCommitted} : latest &&
+      check(await client.from('studybrain_workspace').select('revision,payload').eq('user_id',account).maybeSingle());
     assertCurrent(account);
     const remote=normalize(record?.payload);
-    const merged=mergeWorkspace(base,snapshot.data,remote);
+    // Rewrite older data once, so tabs still running the previous version stop saving over it.
+    const outdated=record && record.payload.version!==3;
+    const merged=mergeWorkspace(base,snapshot.data,remote,serverNow());
     if(base && !same(base,remote) && !same(base,snapshot.data)) {
       localStorage.setItem('studybrain-sync-conflict:'+account,JSON.stringify({at:Date.now(),base,local:snapshot.data,cloud:remote}));
     }
@@ -221,7 +226,7 @@ async function cycle() {
     const downloaded=await download(merged,snapshot,account);
     let committed=remote;
     let committedRevision=record?.revision || '';
-    if(!same(merged,remote) || !record) {
+    if(!same(merged,remote) || !record || outdated) {
       const revision=crypto.randomUUID();
       const query=client.from('studybrain_workspace');
       const result=record ? await query.update({revision,payload:merged}).eq('user_id',account).eq('revision',record.revision).select('revision') :
@@ -235,7 +240,7 @@ async function cycle() {
     // Preserve edits made while a file/network request was in flight.
     const current=await capture();
     assertCurrent(account);
-    const next=mergeWorkspace(snapshot.data,current.data,committed);
+    const next=mergeWorkspace(snapshot.data,current.data,committed,serverNow());
     const localChanged = !same(next,current.data);
     const timerMutated = localChanged ? await apply(next,current,downloaded,account) : false;
     localStorage.setItem(baselineKey,JSON.stringify(committed));
@@ -260,6 +265,8 @@ async function sync(quiet = false) {
       status(queued?'מסנכרן…':'מסונכרן · '+new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}));
     }
     syncConfirmed = true;
+    // Only after the cloud copy arrived, so existing tasks are linked rather than duplicated.
+    catalog.refresh();
   } catch(error) {
     syncConfirmed = false;
     status('השינויים שמורים במכשיר · הסנכרון ינסה שוב. '+(error.message || 'בדוק חיבור לאינטרנט.'));
@@ -290,8 +297,8 @@ function flushOnHide() {
   if (scheduled) { clearTimeout(scheduled); scheduled = null; }
   if (accessToken && lastRevision && lastCommitted) {
     try {
-      const localQuick = { version: 2, ...readLocalNonFileState(), files: lastCommitted.files };
-      const merged = mergeWorkspace(lastCommitted, localQuick, lastCommitted);
+      const localQuick = { version: 3, ...readLocalNonFileState(), files: lastCommitted.files };
+      const merged = mergeWorkspace(lastCommitted, localQuick, lastCommitted, serverNow());
       if (!same(merged, lastCommitted)) {
         const body = JSON.stringify({ revision: crypto.randomUUID(), payload: merged });
         if (fitsKeepalive(body)) {
@@ -334,65 +341,68 @@ async function selectAccount(next) {
     location.reload();
   } catch(error) {switching=false;document.body.inert=false;status('לא ניתן להעביר את הנתונים לחשבון: '+error.message);}
 }
-function openAuth() {
-  window.StudyBrainWorkspace.show('files');
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  $('sync-panel').scrollIntoView({behavior:reducedMotion?'instant':'smooth',block:'center'});
-  $('sync-email').focus({preventScroll:true});
+function showLogin(visible) {
+  document.documentElement.classList.toggle('signed-out', visible);
 }
-$('auth-open').onclick=openAuth;
 const authForm = $('sync-auth');
 const authEmail = $('sync-email');
 const authPassword = $('sync-password');
 authForm.addEventListener('submit',async event=>{
   event.preventDefault();
   if (authBusy) return;
-  const signup=event.submitter?.value==='signup';
   const credentials={email:authEmail.value.trim(),password:authPassword.value};
   authBusy = true;
   authForm.setAttribute('aria-busy', 'true');
   authEmail.readOnly = authPassword.readOnly = true;
-  status(signup?'יוצר חשבון…':'מתחבר…');
+  status('מתחבר…');
   try {
-    const data=check(await (signup?client.auth.signUp(credentials):client.auth.signInWithPassword(credentials)));
+    check(await client.auth.signInWithPassword(credentials));
     authPassword.value='';
-    if(!data.session)status('פתח את הודעת האימות בדוא״ל ולאחר מכן התחבר כאן.');
   } catch(error) {
     const messages = {
       invalid_credentials: 'הדוא״ל או הסיסמה שגויים.',
-      email_not_confirmed: 'יש לאמת את כתובת הדוא״ל לפני ההתחברות.',
-      weak_password: 'הסיסמה אינה עומדת בדרישות. בחר סיסמה חזקה יותר.',
-      over_email_send_rate_limit: 'נשלחו יותר מדי הודעות אימות. נסה שוב בעוד כמה דקות.'
+      email_not_confirmed: 'יש לאמת את כתובת הדוא״ל לפני ההתחברות.'
     };
     status(!navigator.onLine ? 'אין חיבור לאינטרנט. התחבר לרשת ונסה שוב.' :
-      messages[error.code] || (signup?'לא ניתן ליצור חשבון כרגע. נסה שוב.':'לא ניתן להתחבר כרגע. נסה שוב.'));
+      messages[error.code] || 'לא ניתן להתחבר כרגע. נסה שוב.');
   } finally {
     authBusy = false;
     authForm.removeAttribute('aria-busy');
     authEmail.readOnly = authPassword.readOnly = false;
   }
 });
-$('sync-google').onclick=async()=>{
+for (const button of document.querySelectorAll('[data-google-login]')) button.onclick=async()=>{
   if (authBusy) return;
+  status('עוברים ל־Google…');
   try{check(await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}}));}
-  catch(error){status(error.message);}
+  catch(_){status(navigator.onLine?'לא ניתן לפתוח את הכניסה עם Google. נסה שוב.':'אין חיבור לאינטרנט. התחבר לרשת ונסה שוב.');}
 };
 async function logout() {
   try {check(await client.auth.signOut({scope:'local'}));}
   catch(error){status(error.message);}
 }
 $('auth-logout').onclick=logout;
-client.auth.onAuthStateChange((_event,session)=>{
+// Offline, an expired session cannot be renewed yet. It is still saved, so keep this
+// person's cached workspace open instead of switching to an empty signed-out one.
+const sessionKey='sb-'+new window.URL(URL).hostname.split('.')[0]+'-auth-token';
+const catalog=createCatalog({client,storage,currentUser:()=>switching?'':user?.id || ''});
+client.auth.onAuthStateChange((event,session)=>{
   // Do not await Supabase operations inside its auth callback.
   setTimeout(async()=>{
     const next=session?.user || null;
+    if(event==='INITIAL_SESSION' && !next && storage.owner && localStorage.getItem(sessionKey)) {
+      status('ממתין לחיבור · השינויים שמורים במכשיר');
+      return;
+    }
     accessToken=session?.access_token || '';
     if((next?.id || '')!==storage.owner){user=null;lastRevision='';lastCommitted=null;await selectAccount(next?.id || '');return;}
+    if(user?.id!==next?.id) catalog.reset();
     user=next;
-    $('sync-auth').hidden=!!user;$('sync-actions').hidden=!user;
-    $('auth-open').hidden=!!user;$('auth-name').hidden=!user;$('account-footer').hidden=!user;
+    showLogin(!user);
+    $('sync-actions').hidden=!user;
+    $('auth-name').hidden=!user;$('account-footer').hidden=!user;
     $('sync-user').textContent=$('auth-name').textContent=user?.email || '';
-    if(!user){lastRevision='';lastCommitted=null;status('התחבר לאותו חשבון בכל המכשירים כדי לסנכרן אוטומטית.');return;}
+    if(!user){lastRevision='';lastCommitted=null;status(/[?#&]error=/.test(location.href)?'הכניסה עם Google לא הושלמה. נסה שוב.':'');return;}
     syncClockOffset();
     if(!channel) channel=client.channel('workspace:'+user.id).on('postgres_changes',{
       event:'*',schema:'public',table:'studybrain_workspace',filter:'user_id=eq.'+user.id
@@ -438,7 +448,7 @@ window.addEventListener('focus',()=>{
   if (!document.hidden && !running) sync(true);
 });
 syncClockOffset();
-setInterval(()=>{if(!document.hidden && !running)sync(true);},15000);
+setInterval(()=>{if(!document.hidden && !running)sync(true);},60000);
 fetch(URL+'/auth/v1/settings',{headers:{apikey:KEY}}).then(r=>r.json()).then(settings=>{
-  $('sync-google').hidden=!settings.external?.google;
+  for (const button of document.querySelectorAll('[data-google-login]')) button.hidden=settings.external?.google===false;
 }).catch(()=>{});

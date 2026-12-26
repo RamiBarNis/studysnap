@@ -94,3 +94,18 @@ test('completed session in merged sessions clears matching running focus timer',
  assert.deepEqual(merged.focus.a,{endAt:null,remaining:0,duration:60000,subject:'קומבינטוריקה'});
  assert.deepEqual(merged.sessions,[doneSession]);
 });
+test('different exercises marked on two devices both survive, in order',async()=>{
+ const {mergeWorkspace}=await mod;
+ const make=marks=>({...empty(),tasks:[{id:'t',title:'T',subtasks:marks.map((done,i)=>({id:'i'+i,label:''+i,done}))}]});
+ const merged=mergeWorkspace(make([false,false,false]),make([true,false,false]),make([false,false,true])).tasks[0].subtasks;
+ assert.deepEqual(merged.map(s=>s.done),[true,false,true]);
+ const local=make([false,true]);local.tasks[0].subtasks.shift();
+ const remote=make([false,true]);remote.tasks[0].subtasks.push({id:'new',label:'n',done:true});
+ assert.deepEqual(mergeWorkspace(make([false,true]),local,remote).tasks[0].subtasks.map(s=>s.id),['i1','new']);
+});
+test('course choices merge and the earliest join date wins',async()=>{
+ const {mergeWorkspace}=await mod;
+ const p=(prefs)=>({...empty(),prefs});
+ const m=mergeWorkspace(p({joined:'2026-12-24',hidden:{a:true}}),p({joined:'2026-12-24',hidden:{a:true,b:true}}),p({joined:'2026-12-23',hidden:{a:false}}));
+ assert.deepEqual(m.prefs,{joined:'2026-12-23',hidden:{a:false,b:true}});assert.equal(m.version,3);
+});

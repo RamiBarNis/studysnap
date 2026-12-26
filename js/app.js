@@ -179,6 +179,13 @@
     );
   }
 
+  // The ID comes from the label so two devices creating the same checklist agree.
+  function newExercise(label, existing) {
+    var id = window.StudyBrainBackup.exerciseId(label);
+    if (existing.some(function (s) { return s.id === id; })) id = "p:" + crypto.randomUUID();
+    return { id: id, label: label, done: false };
+  }
+
   function buildExerciseList(count, existing) {
     var n = Math.max(0, Math.min(MAX_EXERCISES, Math.floor(Number(count) || 0)));
     var prev = Array.isArray(existing) ? existing.slice() : [];
@@ -186,7 +193,7 @@
     if (n < prev.length) return prev.slice(0, n);
     var next = prev.slice();
     for (var i = prev.length + 1; i <= n; i++) {
-      next.push({ label: "תרגיל " + i, done: false });
+      next.push(newExercise("תרגיל " + i, next));
     }
     return next;
   }
@@ -217,8 +224,9 @@
       task.completed = false;
       task.status = "in_progress";
     } else {
+      // "In progress" can be chosen before the first exercise is marked.
+      task.status = !task.completed && task.status === "in_progress" ? "in_progress" : "not_started";
       task.completed = false;
-      task.status = "not_started";
     }
     return becameComplete;
   }
@@ -227,8 +235,10 @@
     return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jerusalem" }).format(new Date());
   }
 
+  // Finished work leaves the current lists after its deadline; unfinished work never does.
   function isCurrentDue(task) {
     if (!task || !task.due || task.due === "No deadline") return true;
+    if (getTaskStatus(task) !== "completed") return true;
     if (/^\d{4}-\d{2}-\d{2}$/.test(task.due)) {
       return task.due >= todayIso();
     }
@@ -416,7 +426,7 @@
             : state.filter === "done"
               ? "המטלות שהשלמת יופיעו כאן."
               : state.filter === "active"
-                ? "אין כרגע מטלות רלוונטיות שתאריך ההגשה שלהן טרם עבר."
+                ? "אין כרגע מטלות רלוונטיות."
                 : "הכול פנוי. אפשר להוסיף את המטלה הבאה.";
       list.innerHTML =
         '<li class="empty-state">' + icon("check-circle") +
@@ -474,6 +484,33 @@
     return true;
   }
 
+  function confirmTaskChange(title, name, confirmLabel, onConfirm) {
+    var dialog = $("#task-completion-dialog");
+    if (dialog.open) return;
+    $("#task-completion-title").textContent = title;
+    $("#task-completion-name").textContent = name;
+    $("#task-completion-confirm").textContent = confirmLabel;
+    dialog.returnValue = "";
+    dialog.addEventListener("close", function () {
+      if (dialog.returnValue === "complete") onConfirm();
+    }, {once: true});
+    dialog.showModal();
+  }
+
+  // Changing the whole task overwrites exercise marks, so ask before losing them.
+  function requestStatusCycle(id, onChange) {
+    var t = state.tasks.find(function (x) { return x.id === id; });
+    if (!t) return;
+    var next = statusInfo(getTaskStatus(t)).next;
+    var done = t.subtasks.filter(function (s) { return s.done; }).length;
+    function change() { if (cycleTaskStatus(id) && onChange) onChange(); }
+    if (next === "completed" && done > 0 && done < t.subtasks.length) {
+      confirmTaskChange("לסמן את כל התרגילים כהושלמו?", t.title + " · סומנו " + done + " מתוך " + t.subtasks.length, "כן, הכול הושלם", change);
+    } else if (next === "not_started" && done > 0) {
+      confirmTaskChange("לנקות את כל סימוני התרגילים?", t.title + " · " + done + " סימונים יימחקו", "כן, לנקות", change);
+    } else change();
+  }
+
   function cycleTaskStatus(id) {
     var t = state.tasks.find(function (x) { return x.id === id; });
     if (!t) return false;
@@ -506,6 +543,7 @@
     if (!t || !Array.isArray(t.subtasks) || !t.subtasks[idx]) return false;
     var previous = JSON.parse(JSON.stringify(t));
     t.subtasks[idx].done = !t.subtasks[idx].done;
+    if (!t.subtasks.some(function (s) { return s.done; })) t.status = "not_started";
     var becameComplete = syncTaskFromSubtasks(t);
     if (!saveTasks()) { Object.assign(t, previous); return false; }
     if (t.completed) window.StudyBrainTimer.pause(t.id);
@@ -529,7 +567,7 @@
     if (t.subtasks.length >= 100) { toast("ניתן להוסיף עד 100 תרגילים למטלה.", "flag"); return false; }
     var previous = JSON.parse(JSON.stringify(t));
     var label = (customLabel && customLabel.trim()) || nextExerciseLabel(t.subtasks);
-    t.subtasks.push({ label: label.slice(0, 500), done: false });
+    t.subtasks.push(newExercise(label.slice(0, 500), t.subtasks));
     syncTaskFromSubtasks(t);
     if (!saveTasks()) { Object.assign(t, previous); return false; }
     renderTasks();
@@ -558,10 +596,11 @@
 
   function removeTaskExercise(taskId, idx) {
     var t = state.tasks.find(function (x) { return x.id === taskId; });
-    if (!t || !Array.isArray(t.subtasks) || !t.subtasks[idx]) return false;
+    if (!t || !Array.isArray(t.subtasks) || !t.subtasks[idx] || t.subtasks[idx].shared) return false;
     var previous = JSON.parse(JSON.stringify(t));
     t.subtasks.splice(idx, 1);
     if (t.subtasks.length > 0) syncTaskFromSubtasks(t);
+    else t.noAutoScan = true;
     if (!saveTasks()) { Object.assign(t, previous); return false; }
     if (t.completed) window.StudyBrainTimer.pause(t.id);
     renderTasks();
@@ -573,19 +612,10 @@
   function requestTaskToggle(id, onChange) {
     var t = state.tasks.find(function (x) { return x.id === id; });
     if (!t) return;
-    if (t.completed) {
-      if (setTaskCompleted(id, false)) onChange();
-      return;
-    }
-
-    var dialog = $("#task-completion-dialog");
-    if (dialog.open) return;
-    $("#task-completion-name").textContent = t.title;
-    dialog.returnValue = "";
-    dialog.addEventListener("close", function () {
-      if (dialog.returnValue === "complete" && setTaskCompleted(id, true)) onChange();
-    }, {once: true});
-    dialog.showModal();
+    function change(completed) { if (setTaskCompleted(id, completed)) onChange(); }
+    if (!t.completed) confirmTaskChange("סיימת את המטלה?", t.title, "כן, סיימתי", function () { change(true); });
+    else if (t.subtasks.length) confirmTaskChange("לנקות את כל סימוני התרגילים?", t.title, "כן, לנקות", function () { change(false); });
+    else change(false);
   }
 
   function initChecklist() {
@@ -603,9 +633,10 @@
       var cycleBtn = e.target.closest("[data-cycle-status]");
       if (cycleBtn) {
         var taskId = cycleBtn.getAttribute("data-cycle-status");
-        cycleTaskStatus(taskId);
-        var updatedBtn = document.querySelector('#task-list [data-cycle-status="' + CSS.escape(taskId) + '"]');
-        if (updatedBtn) updatedBtn.focus();
+        requestStatusCycle(taskId, function () {
+          var updatedBtn = document.querySelector('#task-list [data-cycle-status="' + CSS.escape(taskId) + '"]');
+          if (updatedBtn) updatedBtn.focus();
+        });
         return;
       }
       var exBtn = e.target.closest("[data-exercise-task]");
@@ -851,6 +882,7 @@
         description: task ? task.description : "",
         subtasks: nextSubtasks
       };
+      if (task && task.subtasks.length && !nextSubtasks.length) newTask.noAutoScan = true;
       if (newTask.subtasks.length > 0) {
         syncTaskFromSubtasks(newTask);
       }
@@ -885,14 +917,16 @@
             '<span class="task-check">' + icon("check") + "</span>" +
             "<span>" + escapeHtml(s.label || ("תרגיל " + (i + 1))) + "</span>" +
           "</button>" +
-          '<button class="icon-btn modal-exercise-remove" type="button" data-remove-subtask="' + i + '" aria-label="הסרת ' + escapeHtml(s.label || ("תרגיל " + (i + 1))) + '">' +
+          (s.shared ? "" : '<button class="icon-btn modal-exercise-remove" type="button" data-remove-subtask="' + i + '" aria-label="הסרת ' + escapeHtml(s.label || ("תרגיל " + (i + 1))) + '">' +
             icon("x") +
-          "</button>" +
+          "</button>") +
         "</div>"
       );
     }).join("");
 
-    var dueDisplay = t.due === "No deadline"
+    var dueDisplay = t.sharedId && t.dueText
+      ? '<bdi dir="ltr">' + escapeHtml(t.dueText) + "</bdi>"
+      : t.due === "No deadline"
       ? "לא נקבע"
       : /^\d{4}-\d{2}-\d{2}$/.test(t.due)
         ? '<bdi dir="ltr">' + t.due.split("-").reverse().join(".") + "</bdi>"
@@ -910,6 +944,8 @@
           "</div>" +
           '<div class="modal-body">' +
             '<div class="modal-tags">' + subjectChip(t.subject) + statusPill(status) + "</div>" +
+            (t.url ? '<p><a class="btn btn-primary btn-sm" id="modal-lamda" href="' + escapeHtml(t.url) + '" target="_blank" rel="noopener noreferrer">' + icon("external-link") + " פתיחה בלמדה</a></p>" : "") +
+            (t.withdrawn ? '<p class="card-sub">המטלה הוסרה מהרשימה המשותפת. ההתקדמות שלך נשמרה.</p>' : "") +
             '<p class="modal-desc">' + escapeHtml(t.description) + "</p>" +
             '<div class="modal-facts">' +
               '<div class="fact">להגשה עד<strong>' + dueDisplay + "</strong></div>" +
@@ -929,10 +965,10 @@
             '<section id="task-attachments" class="task-documents" aria-label="קובצי המטלה"></section>' +
             '<section id="task-focus" class="task-focus" aria-label="טיימר למטלה"></section>' +
             '<div class="task-actions" role="group" aria-label="פעולות מטלה">' +
-            '<button class="btn btn-ghost" type="button" id="modal-edit">עריכה</button>' +
+            (t.sharedId ? "" : '<button class="btn btn-ghost" type="button" id="modal-edit">עריכה</button>') +
             '<button class="btn btn-ghost" type="button" id="modal-archive">' + (t.archived ? "שחזור מהארכיון" : "העברה לארכיון") + '</button>' +
-            '<button class="btn btn-ghost" type="button" id="modal-delete">מחיקה</button>' +
-            '<button class="btn btn-ghost btn-danger-confirm" type="button" id="modal-delete-confirm" hidden>אישור מחיקה</button>' +
+            (t.sharedId ? "" : '<button class="btn btn-ghost" type="button" id="modal-delete">מחיקה</button>' +
+            '<button class="btn btn-ghost btn-danger-confirm" type="button" id="modal-delete-confirm" hidden>אישור מחיקה</button>') +
             '<button class="btn ' + (isCompleted ? "btn-ghost" : "btn-primary") + '" type="button" id="modal-complete">' +
               icon("check") + (isCompleted ? " החזרה לביצוע" : " סימון כהושלם") +
             "</button>" +
@@ -948,13 +984,18 @@
     $("#modal-close").addEventListener("click", closeModal);
     var modalBulb = overlay.querySelector("[data-cycle-status]");
     if (modalBulb) {
-      modalBulb.addEventListener("click", function () { cycleTaskStatus(id); });
+      modalBulb.addEventListener("click", function () { requestStatusCycle(id); });
     }
     $("#modal-complete").addEventListener("click", function () {
       requestTaskToggle(id, closeModal);
     });
-    $("#modal-edit").addEventListener("click", function () { openAddTaskModal(null, t); });
+    if (!t.sharedId) $("#modal-edit").addEventListener("click", function () {
+      openAddTaskModal(null, state.tasks.find(function (x) { return x.id === id; }) || t);
+    });
     $("#modal-archive").addEventListener("click", function () {
+      // A sync may have replaced the task while this dialog was open.
+      t = state.tasks.find(function (x) { return x.id === id; });
+      if (!t) { closeModal(); return; }
       var previous = t.archived;
       t.archived = !previous;
       if (!saveTasks()) { t.archived = previous; return; }
@@ -963,12 +1004,12 @@
       renderPlan();
       closeModal();
     });
-    $("#modal-delete").addEventListener("click", function () {
+    if (!t.sharedId) $("#modal-delete").addEventListener("click", function () {
       $("#modal-delete").hidden = true;
       $("#modal-delete-confirm").hidden = false;
       $("#modal-delete-confirm").focus();
     });
-    $("#modal-delete-confirm").addEventListener("click", function () {
+    if (!t.sharedId) $("#modal-delete-confirm").addEventListener("click", function () {
       var previous = state.tasks;
       state.tasks = previous.filter(function (item) { return item.id !== id; });
       if (!saveTasks()) { state.tasks = previous; return; }
@@ -1047,9 +1088,14 @@
   function applyExercisesToTask(task, exercises) {
     if (!task || !Array.isArray(exercises) || !exercises.length) return false;
     var wasCompleted = !!task.completed;
-    task.subtasks = exercises.slice(0, MAX_EXERCISES).map(function (label) {
-      return { label: String(label).slice(0, 500), done: wasCompleted };
-    });
+    // A shared checklist belongs to the catalogue; scanning must not replace it.
+    if (task.subtasks.some(function (s) { return s.shared; })) return false;
+    task.subtasks = exercises.slice(0, MAX_EXERCISES).reduce(function (list, label) {
+      var item = newExercise(String(label).slice(0, 500), list);
+      item.done = wasCompleted;
+      return list.concat(item);
+    }, []);
+    delete task.noAutoScan;
     syncTaskFromSubtasks(task);
     return true;
   }
@@ -1072,7 +1118,10 @@
         return 0;
       }
       var previous = JSON.parse(JSON.stringify(t));
-      applyExercisesToTask(t, exercises);
+      if (!applyExercisesToTask(t, exercises)) {
+        if (statusEl) statusEl.textContent = "הצ׳ק ליסט של המטלה מגיע מהרשימה המשותפת.";
+        return 0;
+      }
       if (!saveTasks()) { Object.assign(t, previous); return 0; }
       renderTasks();
       renderPlan();
@@ -1088,7 +1137,7 @@
   async function autoScanTasksWithPdfs(manualTrigger) {
     if (pdfScanInFlight || damagedStorage || !window.StudyBrainAttachments) return;
     var candidates = state.tasks.filter(function (t) {
-      return !t.archived && (!Array.isArray(t.subtasks) || t.subtasks.length === 0);
+      return !t.archived && !t.noAutoScan && (!Array.isArray(t.subtasks) || t.subtasks.length === 0);
     });
     if (!candidates.length) {
       if (manualTrigger) toast("לכל המטלות כבר יש צ׳ק ליסט תרגילים.", "check-circle");
@@ -1533,6 +1582,9 @@
     snapshot: function () {
       if (damagedStorage) throw Error("לא ניתן לסנכרן כי המטלות המקומיות לא נטענו.");
       return JSON.parse(JSON.stringify(state.tasks));
+    },
+    completeShared: function (ids) {
+      return ids.filter(function (id) { return setTaskCompleted(id, true); }).length;
     },
     replaceFromCloud: function (tasks) {
       var previous = state.tasks;
