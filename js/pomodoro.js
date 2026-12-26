@@ -72,8 +72,15 @@
         }
       });
     } catch (_) { /* A damaged timer must not prevent opening tasks. */ }
+    // Highest stamp not written with an unconfirmed clock; see rebase.
+    var controlFloor = control, unsyncedChange = false;
     function save(changed) {
-      if(changed) control = Math.max(now(), control + 1);
+      // A stamp far in the future is left over from an old clock bug; do not build on it.
+      if(changed) control = control > now() + MAX_CLOCK_SKEW ? now() : Math.max(now(), control + 1);
+      if(changed) {
+        unsyncedChange = !isClockSynced();
+        if(!unsyncedChange) controlFloor = control;
+      }
       try { storage.setItem(key, JSON.stringify(Object.assign({}, records, {__sessions:sessions,__control:control}))); return true; }
       catch (_) { return false; }
     }
@@ -107,9 +114,28 @@
       });
       return changed;
     }
+    // The clock just moved by delta. Move timers this device started before it knew the
+    // server time by the same amount, so their remaining time does not jump, and restamp
+    // changes made with the wrong clock so other devices order them correctly.
+    function rebase(delta) {
+      var changed = false;
+      Object.keys(records).forEach(function (id) {
+        var r = records[id];
+        if (r.endAt === null || r.clockSynced || (r.owner && r.owner !== deviceId)) return;
+        r.endAt += delta;
+        r.clockSynced = true;
+        changed = true;
+      });
+      if (changed || unsyncedChange) {
+        if (unsyncedChange) control = controlFloor;
+        save(true);
+      }
+      return changed;
+    }
     return {
       get: get,
       flush: flush,
+      rebase: rebase,
       used: function(id){var r=records[id];return !!r && (r.endAt !== null || r.remaining !== r.duration);},
       duration: function(id){get(id);return records[id].duration;},
       subject: function(id){get(id);return records[id].subject || "";},
@@ -174,9 +200,28 @@
   } catch (_) {
     deviceId = "dev-" + Date.now() + "-" + Math.random().toString(36).slice(2);
   }
-  var clockOffset = 0;
+  var OFFSET_KEY = "studybrain-clock-offset";
+  // Start from the last measured offset, so a reload does not shift a running timer.
+  function savedOffset() {
+    try {
+      var raw = root.localStorage.getItem(OFFSET_KEY), value = Number(raw);
+      return raw && Number.isFinite(value) && Math.abs(value) <= MAX_CLOCK_SKEW ? value : null;
+    } catch (_) { return null; }
+  }
+  var clockOffset = savedOffset() || 0;
   var clockSynced = false;
   function syncedNow() { return Date.now() + clockOffset; }
+  function moveClock(offset) {
+    var delta = offset - clockOffset;
+    clockOffset = offset;
+    clockSynced = true;
+    return clock.rebase(delta);
+  }
+  // All tabs must run on one clock: a tab that is ahead would end a timer started in this one.
+  function adoptSavedOffset() {
+    var offset = savedOffset();
+    return offset !== null && offset !== clockOffset && moveClock(offset);
+  }
   var clockOptions = { deviceId: deviceId, clockSynced: function () { return clockSynced; } };
   var clock = createClock(storage, syncedNow, clockOptions), mounts = [], baseTitle = document.title;
   var homeHoursScope = "day";
@@ -461,10 +506,12 @@
 
   var timer = root.StudyBrainTimer = {
     setClockOffset: function(offsetMs){
-      if (typeof offsetMs !== "number" || !Number.isFinite(offsetMs)) return;
-      clockOffset = offsetMs;
-      clockSynced = true;
+      if (typeof offsetMs !== "number" || !Number.isFinite(offsetMs) || Math.abs(offsetMs) > MAX_CLOCK_SKEW) return;
+      // Before the timers move, so another tab never reads them against the old clock.
+      try { root.localStorage.setItem(OFFSET_KEY, String(offsetMs)); } catch (_) { /* Measured again on the next load. */ }
+      var moved = moveClock(offsetMs);
       render();
+      if (moved) notifyUrgent();
     },
     flush: function(){
       var completed = clock.flush();
@@ -473,6 +520,7 @@
     },
     reload: function(){
       clock=createClock(storage, syncedNow, clockOptions);statsSignature="";
+      adoptSavedOffset();
       var finalized = clock.flush();
       mounts.forEach(function(mounted){
         var durationInput=mounted.el.querySelector(".focus-minutes");
@@ -488,6 +536,7 @@
       render();
       return finalized;
     },
+    now: syncedNow,
     standaloneId: STANDALONE_ID,
     openStandalone: openStandalone,
     runningId: function(){return clock.runningId();},
@@ -600,6 +649,7 @@
       var turn = el.querySelector(".hourglass-turn");
       if (turn) turn.addEventListener("animationend", function () { turn.classList.remove("turning"); });
       el.querySelector(".task-timer-toggle").addEventListener("click", function () {
+        adoptSavedOffset();
         var input = el.querySelector(".focus-minutes");
         if (!input.checkValidity()) {input.reportValidity();return;}
         if (!clock.get(id).running && Number(input.value)*60000 !== clock.duration(id)) clock.setDuration(id,Number(input.value));
@@ -655,7 +705,10 @@
       renderStats();
     });
   });
-  root.addEventListener("storage",function(event){if(event.key==="studybrain-focus-v1") timer.reload();});
+  root.addEventListener("storage",function(event){
+    if(event.key==="studybrain-focus-v1") timer.reload();
+    if(event.key===OFFSET_KEY && adoptSavedOffset()) notifyUrgent();
+  });
   setInterval(render, 250);
   document.addEventListener("visibilitychange", render);
 })(typeof window !== "undefined" ? window : this);

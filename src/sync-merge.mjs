@@ -52,6 +52,7 @@ function mergePrefs(base, local, remote) {
   return joined ? {...merged, joined} : merged;
 }
 const MAX_SESSION_MS = 180 * 60 * 1000;
+const MAX_CLOCK_SKEW = 10 * 60 * 1000;
 function normalizeSession(session) {
   if (!session || typeof session !== 'object' || Array.isArray(session)) return null;
   if (typeof session.id !== 'string' || !session.id) return null;
@@ -73,8 +74,11 @@ function mergeSessions(local = [], remote = []) {
       if (!existing) {
         byId.set(session.id, session);
       } else {
-        const subject = session.subject || existing.subject || '';
-        const merged = { ...existing, ...session };
+        // The earlier end wins on every device: a session finished early beats the same one
+        // left to run out, and a corrected date beats one stamped late by the old clock bug.
+        const [winner, other] = existing.completedAt < session.completedAt ? [existing, session] : [session, existing];
+        const subject = winner.subject || other.subject || '';
+        const merged = { ...other, ...winner };
         if (subject || Object.hasOwn(existing, 'subject') || Object.hasOwn(session, 'subject')) {
           merged.subject = subject;
         }
@@ -98,14 +102,19 @@ function plainFocus(value) {
 function hasFocusRecords(focus) {
   return Object.keys(focus).some(key => key !== '__control' && key !== '__sessions');
 }
-export function mergeWorkspace(base, local, remote) {
+export function mergeWorkspace(base, local, remote, now = Date.now()) {
   const b = base || {}, r = remote || {};
   const bf = plainFocus(b.focus), lf = plainFocus(local.focus), rf = plainFocus(r.focus);
   const localControl = Number(lf.__control) || 0;
   const remoteControl = Number(rf.__control) || 0;
   // Timer controls are one atomic value; do not splice endAt and remaining
   // from different devices. Session IDs are stable across device completion.
-  const rawFocus = remoteControl > localControl ? rf :
+  // An earlier clock bug stamped controls days ahead. If both sides changed and only
+  // one stamp is possible, that one is the newer action.
+  const localAhead = localControl > now + MAX_CLOCK_SKEW, remoteAhead = remoteControl > now + MAX_CLOCK_SKEW;
+  const onlyOneAhead = localAhead !== remoteAhead && localControl > 0 && remoteControl > 0;
+  const rawFocus = onlyOneAhead ? (same(lf, bf) ? rf : same(rf, bf) ? lf : localAhead ? rf : lf) :
+    remoteControl > localControl ? rf :
     localControl > remoteControl ? lf :
     same(lf, bf) ? (hasFocusRecords(rf) || remoteControl ? rf : lf) :
     (!hasFocusRecords(lf) && hasFocusRecords(rf)) ? rf : lf;

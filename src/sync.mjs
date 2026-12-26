@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { mergeWorkspace, same } from './sync-merge.mjs';
 import { createCatalog } from './catalog.mjs';
+import { measureClockOffset } from './clock-offset.mjs';
 const URL = 'https://wdhunahyjtlkizhnkqpv.supabase.co';
 const KEY = 'sb_publishable_eZx9c9SkaCwqWcbPBUsQNg_5tcPsxWg';
 const MAX_KEEPALIVE_BYTES = 50000;
@@ -50,19 +51,12 @@ async function syncClockOffset(force = false) {
   try {
     const start = Date.now();
     const res = await fetch(location.pathname || '/', { method: 'HEAD', cache: 'no-store' });
-    const end = Date.now();
-    const rtt = end - start;
-    if (rtt > 5000) return;
-    const dateHeader = res.headers.get('date');
-    if (!dateHeader) return;
-    const serverMs = Date.parse(dateHeader);
-    if (!Number.isFinite(serverMs)) return;
-    const ageSec = Number.parseInt(res.headers.get('age') || '0', 10);
-    const adjustedServerMs = serverMs + (Number.isFinite(ageSec) && ageSec > 0 ? ageSec * 1000 : 0);
-    const localMid = start + rtt / 2;
-    window.StudyBrainTimer?.setClockOffset?.(Math.round(adjustedServerMs - localMid));
-  } catch (_) { /* Offline or server clock unavailable; local clock remains active. */ }
+    const offset = measureClockOffset(res.headers, start, Date.now());
+    if (offset !== null) window.StudyBrainTimer?.setClockOffset?.(offset);
+    else lastClockSyncAt = 0;
+  } catch (_) { lastClockSyncAt = 0; /* Offline or server clock unavailable; try again at the next chance. */ }
 }
+const serverNow = () => window.StudyBrainTimer?.now?.() ?? Date.now();
 function readLocalNonFileState() {
   const rawFocus = read('studybrain-focus-v1', {});
   const saved = rawFocus && typeof rawFocus === 'object' && !Array.isArray(rawFocus) ? rawFocus : {};
@@ -222,7 +216,7 @@ async function cycle() {
     const remote=normalize(record?.payload);
     // Rewrite older data once, so tabs still running the previous version stop saving over it.
     const outdated=record && record.payload.version!==3;
-    const merged=mergeWorkspace(base,snapshot.data,remote);
+    const merged=mergeWorkspace(base,snapshot.data,remote,serverNow());
     if(base && !same(base,remote) && !same(base,snapshot.data)) {
       localStorage.setItem('studybrain-sync-conflict:'+account,JSON.stringify({at:Date.now(),base,local:snapshot.data,cloud:remote}));
     }
@@ -246,7 +240,7 @@ async function cycle() {
     // Preserve edits made while a file/network request was in flight.
     const current=await capture();
     assertCurrent(account);
-    const next=mergeWorkspace(snapshot.data,current.data,committed);
+    const next=mergeWorkspace(snapshot.data,current.data,committed,serverNow());
     const localChanged = !same(next,current.data);
     const timerMutated = localChanged ? await apply(next,current,downloaded,account) : false;
     localStorage.setItem(baselineKey,JSON.stringify(committed));
@@ -304,7 +298,7 @@ function flushOnHide() {
   if (accessToken && lastRevision && lastCommitted) {
     try {
       const localQuick = { version: 3, ...readLocalNonFileState(), files: lastCommitted.files };
-      const merged = mergeWorkspace(lastCommitted, localQuick, lastCommitted);
+      const merged = mergeWorkspace(lastCommitted, localQuick, lastCommitted, serverNow());
       if (!same(merged, lastCommitted)) {
         const body = JSON.stringify({ revision: crypto.randomUUID(), payload: merged });
         if (fitsKeepalive(body)) {
