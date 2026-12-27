@@ -107,5 +107,5 @@ test('course choices merge and the earliest join date wins',async()=>{
  const {mergeWorkspace}=await mod;
  const p=(prefs)=>({...empty(),prefs});
  const m=mergeWorkspace(p({joined:'2026-12-24',hidden:{a:true}}),p({joined:'2026-12-24',hidden:{a:true,b:true}}),p({joined:'2026-12-23',hidden:{a:false}}));
- assert.deepEqual(m.prefs,{joined:'2026-12-23',hidden:{a:false,b:true}});assert.equal(m.version,3);
+ assert.deepEqual(m.prefs,{joined:'2026-12-23',hidden:{a:false,b:true}});assert.equal(m.version,4);
 });

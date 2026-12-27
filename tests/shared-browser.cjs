@@ -62,7 +62,7 @@ async function publishing(browser,url){
     {id:'moodle-2',title:'הוגשה',subject:'אלגברה',due:day(-3),source:LAMDA+2,subtasks:[]}],
     focus:{__control:5,'moodle-1':{remaining:600000,endAt:null,duration:3000000}},sessions:[{id:'moodle-1:9',completedAt:Date.now(),duration:1500000,subject:'אלגברה'}]}};
   const a=await open(browser,db,url);await login(a,1);
-  await settle(a,db,1,p=>p.version===3);
+  await settle(a,db,1,p=>p.version===4);
   await a.click('#tab-files');await a.locator('#publish-panel').waitFor();
   const scan={assignments:[
     {course:'אלגברה',title:'תרגיל בית 1',url:LAMDA+1,dueAt:day(3)+'T23:59:00+02:00',status:'not-submitted',instructions:'<img src=x onerror=alert(1)>',instructorPdf:'visible',attachments:[{name:'private.pdf',url:'x'}]},

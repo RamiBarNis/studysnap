@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { mergeWorkspace, same } from './sync-merge.mjs';
+import { mergeWorkspace, same, PAYLOAD_VERSION } from './sync-merge.mjs';
 import { createCatalog } from './catalog.mjs';
 import { measureClockOffset } from './clock-offset.mjs';
 const URL = 'https://wdhunahyjtlkizhnkqpv.supabase.co';
@@ -23,6 +23,8 @@ const storage = window.StudyBrainStorage;
 let user = null, accessToken = '', lastRevision = '', lastCommitted = null, lastClockSyncAt = 0;
 let channel, running = false, applying = false, queued = false, urgentQueued = false, scheduled, switching = false;
 let syncConfirmed = false;
+let lastWritten = '';
+let clockConfirmed = false;
 let authBusy = false;
 const primaryStatus = $('auth-sync-status');
 const detailStatus = $('sync-status');
@@ -52,8 +54,10 @@ async function syncClockOffset(force = false) {
     const start = Date.now();
     const res = await fetch(location.pathname || '/', { method: 'HEAD', cache: 'no-store' });
     const offset = measureClockOffset(res.headers, start, Date.now());
-    if (offset !== null) window.StudyBrainTimer?.setClockOffset?.(offset);
-    else lastClockSyncAt = 0;
+    if (offset !== null) {
+      window.StudyBrainTimer?.setClockOffset?.(offset);
+      clockConfirmed = true;
+    } else lastClockSyncAt = 0;
   } catch (_) { lastClockSyncAt = 0; /* Offline or server clock unavailable; try again at the next chance. */ }
 }
 const serverNow = () => window.StudyBrainTimer?.now?.() ?? Date.now();
@@ -85,18 +89,18 @@ async function capture() {
     course:file.course || '', created:file.created, type:file.blob.type || 'application/octet-stream',
     bucket:'studybrain-files', path:user.id+'/'+await digest(file)});
   const local = readLocalNonFileState();
-  return {data:{version:3, ...local, files}, blobs};
+  return {data:{version:PAYLOAD_VERSION, ...local, files}, blobs};
 }
 function normalize(payload) {
-  if(!payload) return {version:3,prefs:{},tasks:[],files:[],focus:{},sessions:[],exams:[],courses:[]};
-  if(payload.version && ![2,3].includes(payload.version)) throw Error('גרסת הנתונים בענן אינה נתמכת. רענן את האתר.');
+  if(!payload) return {version:PAYLOAD_VERSION,prefs:{},tasks:[],files:[],focus:{},sessions:[],exams:[],courses:[]};
+  if(payload.version && ![2,3,PAYLOAD_VERSION].includes(payload.version)) throw Error('גרסת הנתונים בענן אינה נתמכת. רענן את האתר.');
   const rawFocus = payload.focus && typeof payload.focus === 'object' && !Array.isArray(payload.focus) ? payload.focus : {};
   const {__sessions: focusSessions, ...focus} = rawFocus;
   const sessions = [
     ...(Array.isArray(payload.sessions) ? payload.sessions : []),
     ...(Array.isArray(focusSessions) ? focusSessions : [])
   ];
-  return {...normalize(null), ...payload, version:3, prefs:window.StudyBrainBackup.parsePrefs(payload.prefs), focus, sessions,
+  return {...normalize(null), ...payload, version:PAYLOAD_VERSION, prefs:window.StudyBrainBackup.parsePrefs(payload.prefs), focus, sessions,
     exams:Array.isArray(payload.exams) ? payload.exams : [],
     courses:Array.isArray(payload.courses) ? payload.courses : [],
     tasks:window.StudyBrainBackup.parse(payload),
@@ -215,8 +219,8 @@ async function cycle() {
     assertCurrent(account);
     const remote=normalize(record?.payload);
     // Rewrite older data once, so tabs still running the previous version stop saving over it.
-    const outdated=record && record.payload.version!==3;
-    const merged=mergeWorkspace(base,snapshot.data,remote,serverNow());
+    const outdated=record && record.payload.version!==PAYLOAD_VERSION;
+    const merged=mergeWorkspace(base,snapshot.data,remote,serverNow(),clockConfirmed);
     if(base && !same(base,remote) && !same(base,snapshot.data)) {
       localStorage.setItem('studybrain-sync-conflict:'+account,JSON.stringify({at:Date.now(),base,local:snapshot.data,cloud:remote}));
     }
@@ -227,7 +231,7 @@ async function cycle() {
     let committed=remote;
     let committedRevision=record?.revision || '';
     if(!same(merged,remote) || !record || outdated) {
-      const revision=crypto.randomUUID();
+      const revision=lastWritten=crypto.randomUUID();
       const query=client.from('studybrain_workspace');
       const result=record ? await query.update({revision,payload:merged}).eq('user_id',account).eq('revision',record.revision).select('revision') :
         await query.insert({user_id:account,revision,payload:merged}).select('revision');
@@ -240,7 +244,7 @@ async function cycle() {
     // Preserve edits made while a file/network request was in flight.
     const current=await capture();
     assertCurrent(account);
-    const next=mergeWorkspace(snapshot.data,current.data,committed,serverNow());
+    const next=mergeWorkspace(snapshot.data,current.data,committed,serverNow(),clockConfirmed);
     const localChanged = !same(next,current.data);
     const timerMutated = localChanged ? await apply(next,current,downloaded,account) : false;
     localStorage.setItem(baselineKey,JSON.stringify(committed));
@@ -297,8 +301,8 @@ function flushOnHide() {
   if (scheduled) { clearTimeout(scheduled); scheduled = null; }
   if (accessToken && lastRevision && lastCommitted) {
     try {
-      const localQuick = { version: 3, ...readLocalNonFileState(), files: lastCommitted.files };
-      const merged = mergeWorkspace(lastCommitted, localQuick, lastCommitted, serverNow());
+      const localQuick = { version: PAYLOAD_VERSION, ...readLocalNonFileState(), files: lastCommitted.files };
+      const merged = mergeWorkspace(lastCommitted, localQuick, lastCommitted, serverNow(), clockConfirmed);
       if (!same(merged, lastCommitted)) {
         const body = JSON.stringify({ revision: crypto.randomUUID(), payload: merged });
         if (fitsKeepalive(body)) {
@@ -406,7 +410,10 @@ client.auth.onAuthStateChange((event,session)=>{
     syncClockOffset();
     if(!channel) channel=client.channel('workspace:'+user.id).on('postgres_changes',{
       event:'*',schema:'public',table:'studybrain_workspace',filter:'user_id=eq.'+user.id
-    },()=>schedule(0)).subscribe(state=>{if(state==='SUBSCRIBED') schedule(0);});
+    },change=>{
+      // Our own save is announced back to us; only other devices' saves need a sync.
+      if(!change.new?.revision || change.new.revision!==lastWritten) schedule(0);
+    }).subscribe(state=>{if(state==='SUBSCRIBED') schedule(0);});
     schedule(0);
   },0);
 });
