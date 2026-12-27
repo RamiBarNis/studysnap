@@ -107,3 +107,18 @@ test('syncing the clock never lowers the stamp below one already seen from anoth
   clock.start('t','x');offset=-5*MIN;synced=true;clock.rebase(offset);
   assert.equal(JSON.parse(raw).__control,T+2*MIN+1);
 });
+
+test('a finished session dated in the future is pulled back to now, only with a confirmed clock', async () => {
+  const { mergeWorkspace } = await import('../src/sync-merge.mjs');
+  const now = Date.UTC(2026, 11, 27, 10, 30), hour = 3600000;
+  const wrong = { id: 'a:1', completedAt: now + 16 * hour, duration: 3000000, subject: 'קומבינטוריקה' };
+  const recent = { id: 'a:2', completedAt: now + 60000, duration: 3000000, subject: 'x' };
+  const past = { id: 'a:3', completedAt: now - hour, duration: 3000000, subject: 'x' };
+  const side = sessions => ({ tasks: [], files: [], exams: [], courses: [], focus: {}, sessions });
+  const dates = (confirmed, at = now, local = [wrong, recent, past]) => Object.fromEntries(
+    mergeWorkspace(null, side(local), side([wrong]), at, confirmed).sessions.map(s => [s.id, s.completedAt]));
+  assert.deepEqual(dates(true), { 'a:1': now, 'a:2': recent.completedAt, 'a:3': past.completedAt });
+  assert.equal(dates(false)['a:1'], wrong.completedAt);
+  // Once corrected, a later sync with the wrong copy does not move it again.
+  assert.equal(dates(true, now + hour, [{ ...wrong, completedAt: now }])['a:1'], now);
+});

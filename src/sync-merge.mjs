@@ -1,3 +1,6 @@
+// Raise this whenever a merge rule changes. Clients refuse versions they do not know, so a
+// device still running the old rules stops saving instead of undoing the new ones forever.
+export const PAYLOAD_VERSION = 4;
 // Three-way merge: unrelated edits commute; a deliberate local edit wins a
 // same-field conflict. The caller keeps a recovery snapshot before applying it.
 export function same(a, b) {
@@ -63,13 +66,15 @@ function normalizeSession(session) {
   if (typeof session.subject === 'string') out.subject = session.subject.trim().slice(0, 200);
   return out;
 }
-function mergeSessions(local = [], remote = []) {
+// A finished session cannot end in the future. Such a date comes from the old clock bug.
+function mergeSessions(local = [], remote = [], now = Infinity) {
   const byId = new Map();
   for (const list of [remote, local]) {
     if (!Array.isArray(list)) continue;
     for (const raw of list) {
       const session = normalizeSession(raw);
       if (!session) continue;
+      if (session.completedAt > now + MAX_CLOCK_SKEW) session.completedAt = now;
       const existing = byId.get(session.id);
       if (!existing) {
         byId.set(session.id, session);
@@ -102,7 +107,7 @@ function plainFocus(value) {
 function hasFocusRecords(focus) {
   return Object.keys(focus).some(key => key !== '__control' && key !== '__sessions');
 }
-export function mergeWorkspace(base, local, remote, now = Date.now()) {
+export function mergeWorkspace(base, local, remote, now = Date.now(), clockConfirmed = false) {
   const b = base || {}, r = remote || {};
   const bf = plainFocus(b.focus), lf = plainFocus(local.focus), rf = plainFocus(r.focus);
   const localControl = Number(lf.__control) || 0;
@@ -118,7 +123,7 @@ export function mergeWorkspace(base, local, remote, now = Date.now()) {
     localControl > remoteControl ? lf :
     same(lf, bf) ? (hasFocusRecords(rf) || remoteControl ? rf : lf) :
     (!hasFocusRecords(lf) && hasFocusRecords(rf)) ? rf : lf;
-  const sessions = mergeSessions(local.sessions, r.sessions);
+  const sessions = mergeSessions(local.sessions, r.sessions, clockConfirmed ? now : Infinity);
   const completedIds = new Set(sessions.map(session => session.id));
   const focus = {};
   for (const key of Object.keys(rawFocus)) {
@@ -134,7 +139,7 @@ export function mergeWorkspace(base, local, remote, now = Date.now()) {
     }
   }
   return {
-    version: 3,
+    version: PAYLOAD_VERSION,
     prefs: mergePrefs(b.prefs, local.prefs, r.prefs),
     tasks: mergeTasks(b.tasks, local.tasks, r.tasks),
     files: rows(b.files, local.files, r.files),
